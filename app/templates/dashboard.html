@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Project AutoGrade{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Welcome banner & actions -->
+  <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-900">Welcome, {{ current_teacher.name }}!</h1>
+      <p class="text-sm text-slate-500 mt-1">Manage assignments, upload student submissions, and review AI grades.</p>
+    </div>
+    <div class="flex items-center space-x-3">
+      <a href="/sample/seed" class="inline-flex items-center space-x-2 px-4 py-2.5 bg-teal-50 border border-teal-200 text-teal-700 text-sm font-semibold rounded-xl hover:bg-teal-100 transition shadow-sm">
+        <i data-lucide="sparkles" class="w-4 h-4"></i>
+        <span>Load Demo Data</span>
+      </a>
+      <a href="/assignments/new" class="inline-flex items-center space-x-2 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold rounded-xl transition shadow-sm">
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        <span>New Assignment</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- API Key Warning if not configured -->
+  {% if not has_api_key %}
+  <div class="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-sm flex items-start space-x-3">
+    <i data-lucide="alert-triangle" class="w-5 h-5 flex-shrink-0 text-amber-600 mt-0.5"></i>
+    <div class="space-y-1">
+      <span class="font-semibold">Notice: GEMINI_API_KEY is not set in `.env`</span>
+      <p class="text-amber-700 text-xs">
+        You can still test and demo the platform with the pre-seeded sample data or explore the UI. To perform live OCR on new images and live AI grading, add your free Gemini API key to the <code class="font-mono bg-amber-100 px-1 py-0.5 rounded">.env</code> file.
+      </p>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Assignments Section -->
+  <div>
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-lg font-bold text-slate-800 flex items-center space-x-2">
+        <span>Your Assignments</span>
+        <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold">{{ assignments|length }}</span>
+      </h2>
+    </div>
+
+    {% if assignments|length == 0 %}
+    <!-- Empty State -->
+    <div class="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center max-w-xl mx-auto my-8">
+      <div class="w-16 h-16 bg-teal-50 text-teal-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+        <i data-lucide="folder-plus" class="w-8 h-8"></i>
+      </div>
+      <h3 class="text-lg font-bold text-slate-800 mb-1">No assignments yet</h3>
+      <p class="text-sm text-slate-500 mb-6">Create your first assignment with an answer key and rubric, or load our instant sample demo data to see AutoGrade in action.</p>
+      <div class="flex flex-col sm:flex-row justify-center gap-3">
+        <a href="/sample/seed" class="inline-flex items-center justify-center space-x-2 px-5 py-2.5 bg-teal-50 border border-teal-300 text-teal-800 font-semibold text-sm rounded-xl hover:bg-teal-100 transition">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          <span>Load Sample Demo Data</span>
+        </a>
+        <a href="/assignments/new" class="inline-flex items-center justify-center space-x-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Create Assignment</span>
+        </a>
+      </div>
+    </div>
+    {% else %}
+    <!-- Grid of Assignments -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {% for a in assignments %}
+      <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+        <div>
+          <!-- Header: Subject & Strictness -->
+          <div class="flex justify-between items-start mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-teal-700 bg-teal-50 border border-teal-100 px-2 py-0.5 rounded-md">
+              {{ a.subject }}
+            </span>
+            <span class="text-xs font-medium px-2 py-0.5 rounded-full capitalize
+              {% if a.strictness == 'strict' %}bg-rose-50 text-rose-700 border border-rose-200
+              {% elif a.strictness == 'lenient' %}bg-emerald-50 text-emerald-700 border border-emerald-200
+              {% else %}bg-sky-50 text-sky-700 border border-sky-200{% endif %}">
+              {{ a.strictness }}
+            </span>
+          </div>
+
+          <!-- Title -->
+          <h3 class="text-base font-bold text-slate-900 hover:text-teal-600 transition mb-2">
+            <a href="/assignments/{{ a.id }}">{{ a.title }}</a>
+          </h3>
+
+          <!-- Details -->
+          <div class="text-xs text-slate-500 space-y-1 mb-4">
+            <div class="flex items-center space-x-1.5">
+              <i data-lucide="file-question" class="w-3.5 h-3.5 text-slate-400"></i>
+              <span>{{ a.question_count }} Questions &bull; Total {{ a.total_marks }} Marks</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <i data-lucide="users" class="w-3.5 h-3.5 text-slate-400"></i>
+              <span>{{ a.submission_count }} Student Submissions</span>
+            </div>
+            {% if a.needs_review_count > 0 %}
+            <div class="flex items-center space-x-1.5 text-amber-700 font-semibold">
+              <i data-lucide="alert-circle" class="w-3.5 h-3.5 text-amber-500"></i>
+              <span>{{ a.needs_review_count }} Submission(s) Need Review</span>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Footer buttons -->
+        <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+          <a href="/assignments/{{ a.id }}/upload" class="flex-1 text-center py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-lg transition border border-teal-200">
+            + Upload
+          </a>
+          <a href="/assignments/{{ a.id }}" class="flex-1 text-center py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition">
+            Submissions
+          </a>
+          <a href="/assignments/{{ a.id }}/results" title="Marks Table & CSV" class="p-2 text-slate-600 hover:text-teal-600 hover:bg-slate-100 rounded-lg transition">
+            <i data-lucide="table" class="w-4 h-4"></i>
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

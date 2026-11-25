@@ -1,0 +1,25 @@
+# Environment variables (Never commit secret API keys)
+.env
+
+# SQLite local database
+*.db
+autograde.db
+
+# Python cache & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+
+# IDE files
+.vscode/
+.idea/
+
+# Local logs
+*.log
+
+# Portable git tool
+mingit/

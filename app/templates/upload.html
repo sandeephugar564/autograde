@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Submission - {{ assignment.title }}{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto space-y-6">
+
+  <!-- Breadcrumbs & Header -->
+  <div>
+    <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+      <a href="/dashboard" class="hover:text-teal-600">Assignments</a>
+      <span>/</span>
+      <a href="/assignments/{{ assignment.id }}" class="hover:text-teal-600 truncate max-w-xs">{{ assignment.title }}</a>
+      <span>/</span>
+      <span class="text-slate-700 font-medium">Upload</span>
+    </div>
+    <h1 class="text-2xl font-bold text-slate-900">Upload Student Submission</h1>
+    <p class="text-sm text-slate-500 mt-1">Upload a student's answer paper for AI text extraction and grading.</p>
+  </div>
+
+  <form id="upload-form" action="/assignments/{{ assignment.id }}/upload" method="POST" enctype="multipart/form-data" class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+
+    <!-- Student Details -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Student Full Name *</label>
+        <input type="text" name="student_name" required placeholder="e.g. Maya Lin" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Roll / Student ID *</label>
+        <input type="text" name="student_roll" required placeholder="e.g. STU-2026-44" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm font-mono">
+      </div>
+    </div>
+
+    <!-- Drag & Drop Zone -->
+    <div>
+      <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2">Student Answer File *</label>
+      
+      <div id="drop-zone" class="border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/30 hover:bg-teal-50/60 rounded-2xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center">
+        <input type="file" id="file-input" name="file" accept=".pdf,.docx,.jpg,.jpeg,.png" required class="hidden">
+        
+        <div class="w-14 h-14 bg-teal-100 text-teal-700 rounded-2xl flex items-center justify-center mb-3">
+          <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+        </div>
+
+        <p class="text-sm font-bold text-slate-800">
+          <span class="text-teal-700 underline">Click to browse</span> or drag & drop student file here
+        </p>
+        <p class="text-xs text-slate-500 mt-1">Accepts PDF (typed or scanned), DOCX, JPG, and PNG (up to 15MB)</p>
+
+        <!-- Selected File Banner -->
+        <div id="file-info-badge" class="hidden mt-4 px-4 py-2 bg-white rounded-xl border border-teal-200 text-teal-900 text-xs font-medium flex items-center space-x-2 shadow-sm">
+          <i data-lucide="file-check" class="w-4 h-4 text-teal-600"></i>
+          <span id="selected-filename" class="font-semibold truncate max-w-xs"></span>
+          <span id="selected-filesize" class="text-slate-400"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Image Quality Feedback (Blur / Darkness warnings) -->
+    <div id="image-quality-warnings"></div>
+
+    <!-- Submission Actions -->
+    <div class="pt-2 flex items-center justify-between border-t border-slate-100">
+      <a href="/assignments/{{ assignment.id }}" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold transition">
+        Cancel
+      </a>
+      <button type="submit" id="submit-btn" class="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition flex items-center space-x-2">
+        <i data-lucide="file-text" class="w-4 h-4"></i>
+        <span>Upload & Extract Text</span>
+      </button>
+    </div>
+
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const fileInfoBadge = document.getElementById('file-info-badge');
+  const filenameDisplay = document.getElementById('selected-filename');
+  const filesizeDisplay = document.getElementById('selected-filesize');
+  const form = document.getElementById('upload-form');
+  const submitBtn = document.getElementById('submit-btn');
+
+  dropZone.addEventListener('click', () => fileInput.click());
+
+  ['dragenter', 'dragover'].forEach(eventName => {
+    dropZone.addEventListener(eventName, (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-teal-500', 'bg-teal-100/50');
+    });
+  });
+
+  ['dragleave', 'drop'].forEach(eventName => {
+    dropZone.addEventListener(eventName, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-teal-500', 'bg-teal-100/50');
+    });
+  });
+
+  dropZone.addEventListener('drop', (e) => {
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      fileInput.files = e.dataTransfer.files;
+      handleFileSelected(e.dataTransfer.files[0]);
+    }
+  });
+
+  fileInput.addEventListener('change', (e) => {
+    if (fileInput.files && fileInput.files.length > 0) {
+      handleFileSelected(fileInput.files[0]);
+    }
+  });
+
+  function handleFileSelected(file) {
+    const validExtensions = ['.pdf', '.docx', '.jpg', '.jpeg', '.png'];
+    const fileName = file.name.toLowerCase();
+    const isValid = validExtensions.some(ext => fileName.endsWith(ext));
+
+    if (!isValid) {
+      alert("Unsupported file type. Please upload a PDF, DOCX, JPG, or PNG file.");
+      fileInput.value = '';
+      fileInfoBadge.classList.add('hidden');
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      alert("File is larger than the 15MB limit.");
+      fileInput.value = '';
+      fileInfoBadge.classList.add('hidden');
+      return;
+    }
+
+    // Display chosen file badge
+    fileInfoBadge.classList.remove('hidden');
+    filenameDisplay.innerText = file.name;
+    filesizeDisplay.innerText = `(${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+    lucide.createIcons();
+
+    // Run client image quality check
+    analyzeImageFile(file, 'image-quality-warnings');
+  }
+
+  form.addEventListener('submit', () => {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = `
+      <div class="loader-spinner !w-4 !h-4 !border-white !border-t-transparent inline-block mr-2"></div>
+      <span>Extracting Text...</span>
+    `;
+  });
+</script>
+{% endblock %}

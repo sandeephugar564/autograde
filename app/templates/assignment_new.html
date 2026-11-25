@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+
+{% block title %}Create Assignment - AutoGrade{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <div class="flex items-center space-x-2 text-sm text-slate-500 mb-1">
+        <a href="/dashboard" class="hover:text-teal-600">Assignments</a>
+        <span>/</span>
+        <span class="text-slate-700 font-medium">New</span>
+      </div>
+      <h1 class="text-2xl font-bold text-slate-900">Create New Assignment</h1>
+    </div>
+  </div>
+
+  <form id="create-assignment-form" action="/assignments/new" method="POST" class="space-y-6">
+
+    <!-- Basic Assignment Details Card -->
+    <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+      <h2 class="text-base font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center space-x-2">
+        <i data-lucide="clipboard-list" class="w-5 h-5 text-teal-600"></i>
+        <span>Assignment Information</span>
+      </h2>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Assignment Title *</label>
+          <input type="text" name="title" required placeholder="e.g. Midterm Quiz - Cell Structure" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Subject / Course *</label>
+          <input type="text" name="subject" required placeholder="e.g. Science / Biology" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Total Marks *</label>
+          <input type="number" id="input-total-marks" name="total_marks" step="0.5" min="1" required placeholder="20" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">AI Grading Strictness *</label>
+          <select name="strictness" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm bg-white">
+            <option value="balanced" selected>Balanced (Standard fair academic grading & partial credit)</option>
+            <option value="strict">Strict (Penalize missing technical terms or incomplete rationale)</option>
+            <option value="lenient">Lenient (Generous with partial answers and informal explanations)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Questions, Model Answers & Rubrics -->
+    <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+            <i data-lucide="help-circle" class="w-5 h-5 text-teal-600"></i>
+            <span>Questions & Answer Key</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">Define each question, its model answer, and rubric notes for the AI.</p>
+        </div>
+        <div class="text-right">
+          <span class="text-xs text-slate-500">Allocated Marks: </span>
+          <span id="allocated-marks-sum" class="font-bold text-teal-700 text-sm">0</span>
+          <span class="text-xs text-slate-400"> / </span>
+          <span id="target-total-display" class="font-bold text-slate-700 text-sm">0</span>
+        </div>
+      </div>
+
+      <!-- Questions List Container -->
+      <div id="questions-container" class="space-y-6">
+        <!-- Question items will be inserted here dynamically -->
+      </div>
+
+      <!-- Add Question Button -->
+      <div class="pt-2">
+        <button type="button" onclick="addQuestion()" class="w-full py-3 border-2 border-dashed border-teal-300 hover:border-teal-500 hover:bg-teal-50 text-teal-700 font-semibold text-sm rounded-xl flex items-center justify-center space-x-2 transition">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>Add Another Question</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Hidden questions payload JSON -->
+    <input type="hidden" name="questions_json" id="questions_json">
+
+    <!-- Submit Section -->
+    <div class="flex items-center justify-end space-x-4">
+      <a href="/dashboard" class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-100 transition">
+        Cancel
+      </a>
+      <button type="button" onclick="validateAndSubmit()" class="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition flex items-center space-x-2">
+        <i data-lucide="save" class="w-4 h-4"></i>
+        <span>Save Assignment</span>
+      </button>
+    </div>
+
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let questionCount = 0;
+
+  function addQuestion(initialData = null) {
+    questionCount++;
+    const container = document.getElementById('questions-container');
+    const qDiv = document.createElement('div');
+    qDiv.className = "p-5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-4 question-block relative animate-fade-in";
+    qDiv.id = `question-row-${questionCount}`;
+
+    const num = container.children.length + 1;
+
+    qDiv.innerHTML = `
+      <div class="flex justify-between items-center">
+        <div class="flex items-center space-x-2">
+          <span class="w-7 h-7 bg-teal-600 text-white rounded-lg flex items-center justify-center font-bold text-xs q-badge">Q${num}</span>
+          <span class="font-bold text-sm text-slate-800">Question ${num}</span>
+        </div>
+        <div class="flex items-center space-x-3">
+          <div class="flex items-center space-x-1">
+            <label class="text-xs font-semibold text-slate-600">Marks:</label>
+            <input type="number" step="0.5" min="0.5" value="${initialData?.max_marks || 5}" oninput="updateMarksSum()" class="q-marks w-20 px-2.5 py-1 text-sm rounded-lg border border-slate-300 text-center font-bold text-teal-700">
+          </div>
+          <button type="button" onclick="removeQuestion(${questionCount})" class="text-slate-400 hover:text-rose-600 p-1 rounded transition" title="Delete question">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Question Prompt *</label>
+        <textarea rows="2" class="q-text w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="Type the question text here...">${initialData?.question_text || ''}</textarea>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Model / Reference Answer *</label>
+          <textarea rows="3" class="q-model-answer w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 font-normal" placeholder="The ideal answer for full marks...">${initialData?.model_answer || ''}</textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Rubric Notes (Optional)</label>
+          <textarea rows="3" class="q-rubric w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 font-normal" placeholder="e.g. 2 marks for naming enzyme, 2 marks for temperature effect...">${initialData?.rubric_notes || ''}</textarea>
+        </div>
+      </div>
+    `;
+
+    container.appendChild(qDiv);
+    lucide.createIcons();
+    renumberQuestions();
+    updateMarksSum();
+  }
+
+  function removeQuestion(id) {
+    const el = document.getElementById(`question-row-${id}`);
+    if (el) {
+      el.remove();
+      renumberQuestions();
+      updateMarksSum();
+    }
+  }
+
+  function renumberQuestions() {
+    const rows = document.querySelectorAll('.question-block');
+    rows.forEach((row, idx) => {
+      const qNum = idx + 1;
+      const badge = row.querySelector('.q-badge');
+      if (badge) badge.innerText = `Q${qNum}`;
+      const title = row.querySelector('.font-bold.text-sm');
+      if (title) title.innerText = `Question ${qNum}`;
+    });
+  }
+
+  function updateMarksSum() {
+    const markInputs = document.querySelectorAll('.q-marks');
+    let sum = 0;
+    markInputs.forEach(i => sum += parseFloat(i.value) || 0);
+    document.getElementById('allocated-marks-sum').innerText = sum;
+    
+    const totalInput = document.getElementById('input-total-marks');
+    const targetDisplay = document.getElementById('target-total-display');
+    targetDisplay.innerText = totalInput.value || 0;
+  }
+
+  document.getElementById('input-total-marks').addEventListener('input', updateMarksSum);
+
+  function validateAndSubmit() {
+    const form = document.getElementById('create-assignment-form');
+    const title = form.elements['title'].value.trim();
+    const subject = form.elements['subject'].value.trim();
+    const totalMarks = parseFloat(form.elements['total_marks'].value) || 0;
+
+    if (!title || !subject || totalMarks <= 0) {
+      alert("Please fill in assignment title, subject, and total marks.");
+      return;
+    }
+
+    const rows = document.querySelectorAll('.question-block');
+    if (rows.length === 0) {
+      alert("Please add at least one question.");
+      return;
+    }
+
+    const questions = [];
+    let allocatedMarks = 0;
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const qText = row.querySelector('.q-text').value.trim();
+      const qMarks = parseFloat(row.querySelector('.q-marks').value) || 0;
+      const qModel = row.querySelector('.q-model-answer').value.trim();
+      const qRubric = row.querySelector('.q-rubric').value.trim();
+
+      if (!qText || !qModel || qMarks <= 0) {
+        alert(`Question ${i + 1} is missing a question text, model answer, or valid marks.`);
+        return;
+      }
+
+      allocatedMarks += qMarks;
+      questions.push({
+        question_number: i + 1,
+        question_text: qText,
+        max_marks: qMarks,
+        model_answer: qModel,
+        rubric_notes: qRubric
+      });
+    }
+
+    if (Math.abs(allocatedMarks - totalMarks) > 0.01) {
+      if (!confirm(`Total marks specified is ${totalMarks}, but question marks add up to ${allocatedMarks}. Adjust total to ${allocatedMarks} and proceed?`)) {
+        return;
+      }
+      form.elements['total_marks'].value = allocatedMarks;
+    }
+
+    document.getElementById('questions_json').value = JSON.stringify(questions);
+    form.submit();
+  }
+
+  // Initial questions on page load
+  window.addEventListener('DOMContentLoaded', () => {
+    addQuestion({
+      question_text: "What is photosynthesis and why is sunlight required?",
+      max_marks: 5,
+      model_answer: "Photosynthesis is the process by which green plants convert light energy into chemical energy (glucose) using CO2 and water. Sunlight is required as the photon energy driver for chlorophyll.",
+      rubric_notes: "2.5 marks for definition and equation; 2.5 marks for sunlight role."
+    });
+    addQuestion({
+      question_text: "Describe the function of chloroplasts.",
+      max_marks: 5,
+      model_answer: "Chloroplasts contain chlorophyll pigments that absorb light and synthesize glucose.",
+      rubric_notes: "Award full marks for mentioning chlorophyll and energy/food synthesis."
+    });
+    document.getElementById('input-total-marks').value = 10;
+    updateMarksSum();
+  });
+</script>
+{% endblock %}

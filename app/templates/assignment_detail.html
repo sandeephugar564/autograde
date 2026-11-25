@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}{{ assignment.title }} - AutoGrade{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Breadcrumbs & Header -->
+  <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+    <div>
+      <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+        <a href="/dashboard" class="hover:text-teal-600">Assignments</a>
+        <span>/</span>
+        <span class="text-slate-700 font-medium">{{ assignment.subject }}</span>
+      </div>
+      <h1 class="text-2xl font-bold text-slate-900">{{ assignment.title }}</h1>
+      <div class="flex items-center space-x-3 text-xs text-slate-500 mt-2">
+        <span class="px-2 py-0.5 rounded bg-teal-50 border border-teal-100 text-teal-800 font-semibold">{{ assignment.subject }}</span>
+        <span>&bull;</span>
+        <span>Total Marks: <strong class="text-slate-800">{{ assignment.total_marks }}</strong></span>
+        <span>&bull;</span>
+        <span>Strictness: <span class="capitalize font-semibold text-slate-700">{{ assignment.strictness }}</span></span>
+        <span>&bull;</span>
+        <span>Questions: <strong class="text-slate-800">{{ questions|length }}</strong></span>
+      </div>
+    </div>
+    
+    <div class="flex items-center space-x-3">
+      <a href="/assignments/{{ assignment.id }}/results" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition flex items-center space-x-1.5">
+        <i data-lucide="table" class="w-4 h-4"></i>
+        <span>Marks Table & CSV</span>
+      </a>
+      <a href="/assignments/{{ assignment.id }}/upload" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition flex items-center space-x-1.5 shadow-sm">
+        <i data-lucide="upload" class="w-4 h-4"></i>
+        <span>Upload Student Paper</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Submissions Table Section -->
+  <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+        <i data-lucide="users" class="w-5 h-5 text-teal-600"></i>
+        <span>Student Submissions</span>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">{{ submissions|length }}</span>
+      </h2>
+    </div>
+
+    {% if submissions|length == 0 %}
+    <!-- Empty State -->
+    <div class="border border-dashed border-slate-200 rounded-xl p-8 text-center my-4">
+      <div class="w-12 h-12 bg-teal-50 text-teal-600 rounded-xl flex items-center justify-center mx-auto mb-3">
+        <i data-lucide="inbox" class="w-6 h-6"></i>
+      </div>
+      <h3 class="text-sm font-bold text-slate-800 mb-1">No submissions yet for this assignment</h3>
+      <p class="text-xs text-slate-500 mb-4">Upload a student's answer paper (PDF, DOCX, JPG, or PNG) to extract text and grade it with AI.</p>
+      <a href="/assignments/{{ assignment.id }}/upload" class="inline-flex items-center space-x-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs rounded-lg transition shadow-sm">
+        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+        <span>Upload First Submission</span>
+      </a>
+    </div>
+    {% else %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="border-b border-slate-100 text-xs uppercase tracking-wider text-slate-500 bg-slate-50/50">
+            <th class="py-3 px-4 font-semibold">Student Name</th>
+            <th class="py-3 px-4 font-semibold">Roll Number</th>
+            <th class="py-3 px-4 font-semibold">File</th>
+            <th class="py-3 px-4 font-semibold">Total Score</th>
+            <th class="py-3 px-4 font-semibold">Status</th>
+            <th class="py-3 px-4 font-semibold text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for sub in submissions %}
+          <tr class="hover:bg-slate-50/60 transition">
+            <td class="py-3 px-4 font-bold text-slate-900">{{ sub.student_name }}</td>
+            <td class="py-3 px-4 font-mono text-xs text-slate-600">{{ sub.student_roll }}</td>
+            <td class="py-3 px-4 text-xs text-slate-500">
+              <a href="/files/{{ sub.id }}" target="_blank" class="hover:text-teal-600 flex items-center space-x-1" title="View uploaded file">
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                <span class="truncate max-w-[140px]">{{ sub.original_filename }}</span>
+              </a>
+            </td>
+            <td class="py-3 px-4">
+              <span class="font-bold text-slate-800">{{ sub.total_score }}</span>
+              <span class="text-xs text-slate-400">/ {{ assignment.total_marks }}</span>
+            </td>
+            <td class="py-3 px-4">
+              <span class="px-2.5 py-1 text-xs font-semibold rounded-full inline-flex items-center space-x-1
+                {% if sub.status == 'Approved' %}bg-emerald-50 text-emerald-700 border border-emerald-200
+                {% elif sub.status == 'Needs Review' %}bg-amber-50 text-amber-700 border border-amber-200
+                {% elif sub.status == 'Graded' %}bg-teal-50 text-teal-700 border border-teal-200
+                {% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
+                {% if sub.status == 'Approved' %}<i data-lucide="check" class="w-3 h-3"></i>
+                {% elif sub.status == 'Needs Review' %}<i data-lucide="alert-circle" class="w-3 h-3"></i>
+                {% elif sub.status == 'Graded' %}<i data-lucide="sparkles" class="w-3 h-3"></i>
+                {% endif %}
+                <span>{{ sub.status }}</span>
+              </span>
+            </td>
+            <td class="py-3 px-4 text-right">
+              <a href="/submissions/{{ sub.id }}/review" class="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-lg border border-teal-200 transition">
+                <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                <span>Review & Grade</span>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Questions & Model Answers Overview (Collapsible / Reference) -->
+  <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+    <div class="flex justify-between items-center cursor-pointer" onclick="toggleQuestionsList()">
+      <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+        <i data-lucide="book-open" class="w-5 h-5 text-teal-600"></i>
+        <span>Assignment Questions & Answer Key</span>
+      </h2>
+      <button type="button" class="text-slate-400 hover:text-slate-600 p-1">
+        <i id="questions-toggle-icon" data-lucide="chevron-down" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <div id="questions-list-body" class="space-y-4 pt-2">
+      {% for q in questions %}
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="flex justify-between items-start">
+          <span class="font-bold text-xs uppercase text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
+            Question {{ q.question_number }} &bull; Max Marks: {{ q.max_marks }}
+          </span>
+        </div>
+        <p class="text-sm font-semibold text-slate-900">{{ q.question_text }}</p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-200/60">
+          <div>
+            <span class="font-bold text-slate-700 block mb-0.5">Model Answer:</span>
+            <p class="text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">{{ q.model_answer }}</p>
+          </div>
+          <div>
+            <span class="font-bold text-slate-700 block mb-0.5">Rubric Notes:</span>
+            <p class="text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">{{ q.rubric_notes or 'Standard conceptual accuracy.' }}</p>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function toggleQuestionsList() {
+    const body = document.getElementById('questions-list-body');
+    const icon = document.getElementById('questions-toggle-icon');
+    if (body.classList.contains('hidden')) {
+      body.classList.remove('hidden');
+      icon.setAttribute('data-lucide', 'chevron-down');
+    } else {
+      body.classList.add('hidden');
+      icon.setAttribute('data-lucide', 'chevron-right');
+    }
+    lucide.createIcons();
+  }
+</script>
+{% endblock %}

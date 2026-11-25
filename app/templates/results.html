@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}Results & Export: {{ assignment.title }} - AutoGrade{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+    <div>
+      <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+        <a href="/dashboard" class="hover:text-teal-600">Assignments</a>
+        <span>/</span>
+        <a href="/assignments/{{ assignment.id }}" class="hover:text-teal-600 truncate max-w-xs">{{ assignment.title }}</a>
+        <span>/</span>
+        <span class="text-slate-700 font-medium">Marks Table</span>
+      </div>
+      <h1 class="text-2xl font-bold text-slate-900">{{ assignment.title }} &mdash; Results</h1>
+      <p class="text-xs text-slate-500 mt-1">
+        Subject: <strong class="text-slate-700">{{ assignment.subject }}</strong> &bull; Total Marks: <strong class="text-slate-700">{{ assignment.total_marks }}</strong> &bull; Total Submissions: <strong class="text-slate-700">{{ submissions|length }}</strong>
+      </p>
+    </div>
+
+    <div class="flex items-center space-x-3">
+      <a href="/assignments/{{ assignment.id }}" class="px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold rounded-xl transition">
+        Back to Assignment
+      </a>
+      <a href="/assignments/{{ assignment.id }}/export.csv" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition flex items-center space-x-1.5 shadow-sm">
+        <i data-lucide="download" class="w-4 h-4"></i>
+        <span>Export to CSV</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Marks Table Card -->
+  <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+        <i data-lucide="award" class="w-5 h-5 text-teal-600"></i>
+        <span>Student Marks Sheet</span>
+      </h2>
+      <span class="text-xs text-slate-500">Sorted by Roll Number</span>
+    </div>
+
+    {% if submissions|length == 0 %}
+    <div class="text-center py-12 text-slate-500">
+      <p class="text-sm">No student submissions found for this assignment.</p>
+      <a href="/assignments/{{ assignment.id }}/upload" class="inline-block mt-3 px-4 py-2 bg-teal-600 text-white text-xs font-semibold rounded-xl">
+        Upload First Paper
+      </a>
+    </div>
+    {% else %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm border-collapse">
+        <thead>
+          <tr class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-600 bg-slate-50">
+            <th class="py-3 px-4 font-semibold">Roll No</th>
+            <th class="py-3 px-4 font-semibold">Student Name</th>
+            {% for q in questions %}
+            <th class="py-3 px-4 font-semibold text-center">
+              Q{{ q.question_number }} <span class="text-[10px] text-slate-400 font-normal">({{ q.max_marks }})</span>
+            </th>
+            {% endfor %}
+            <th class="py-3 px-4 font-semibold text-center">Total <span class="text-[10px] text-slate-400 font-normal">({{ assignment.total_marks }})</span></th>
+            <th class="py-3 px-4 font-semibold text-center">Percentage</th>
+            <th class="py-3 px-4 font-semibold text-center">Status</th>
+            <th class="py-3 px-4 font-semibold text-right">Review</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for row in rows %}
+          <tr class="hover:bg-slate-50/70 transition">
+            <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-700">{{ row.student_roll }}</td>
+            <td class="py-3 px-4 font-bold text-slate-900">{{ row.student_name }}</td>
+            
+            {% for q in questions %}
+            <td class="py-3 px-4 text-center text-xs font-mono">
+              {{ row.question_scores.get(q.id, '-') }}
+            </td>
+            {% endfor %}
+
+            <td class="py-3 px-4 text-center font-bold text-teal-800 text-sm">
+              {{ row.total_score }}
+            </td>
+            <td class="py-3 px-4 text-center text-xs font-medium text-slate-600">
+              {% if assignment.total_marks > 0 %}
+                {{ ((row.total_score / assignment.total_marks) * 100)|round(1) }}%
+              {% else %}
+                0%
+              {% endif %}
+            </td>
+            <td class="py-3 px-4 text-center">
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full inline-block
+                {% if row.status == 'Approved' %}bg-emerald-50 text-emerald-700 border border-emerald-200
+                {% elif row.status == 'Needs Review' %}bg-amber-50 text-amber-700 border border-amber-200
+                {% elif row.status == 'Graded' %}bg-teal-50 text-teal-700 border border-teal-200
+                {% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
+                {{ row.status }}
+              </span>
+            </td>
+            <td class="py-3 px-4 text-right">
+              <a href="/submissions/{{ row.submission_id }}/review" class="p-1.5 text-slate-500 hover:text-teal-600 hover:bg-slate-100 rounded-lg inline-block transition" title="Open Review Page">
+                <i data-lucide="external-link" class="w-4 h-4"></i>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

@@ -817,59 +817,14 @@ async def run_ai_grade_submission(request: Request, submission_id: int):
             status_code=303
         )
 
-    total_awarded = 0.0
-    any_needs_review = False
-    strictness = submission["strictness"]
-
     try:
-        updated_answers = []
-        for ans in answers:
-            # Call AI Grading Engine
-            graded = await grade_student_answer(
-                question={
-                    "question_number": ans["question_number"],
-                    "question_text": ans["question_text"],
-                    "max_marks": ans["max_marks"],
-                    "model_answer": ans["model_answer"],
-                    "rubric_notes": ans["rubric_notes"]
-                },
-                student_answer=ans["student_answer"] or "",
-                strictness=strictness
-            )
-            
-            marks = graded["marks_awarded"]
-            total_awarded += marks
-            if graded["needs_review"] == 1:
-                any_needs_review = True
-                
-            updated_answers.append((
-                marks,
-                graded["status"],
-                graded["reasoning"],
-                graded["missing_points"],
-                graded["feedback"],
-                graded["confidence"],
-                graded["needs_review"],
-                ans["id"]
-            ))
-
-        final_status = "Needs Review" if any_needs_review else "Graded"
-
+        await grade_submission_background(submission_id)
+        
         with get_db() as conn:
             cursor = conn.cursor()
-            for item in updated_answers:
-                cursor.execute("""
-                    UPDATE submission_answers
-                    SET marks_awarded = ?, status = ?, reasoning = ?, missing_points = ?,
-                        feedback = ?, confidence = ?, needs_review = ?
-                    WHERE id = ?
-                """, item)
-
-            cursor.execute("""
-                UPDATE submissions
-                SET total_score = ?, ai_score = ?, final_score = ?, status = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-            """, (round(total_awarded, 1), round(total_awarded, 1), round(total_awarded, 1), final_status, submission_id))
+            cursor.execute("SELECT status FROM submissions WHERE id = ?", (submission_id,))
+            row = cursor.fetchone()
+            final_status = row["status"] if row else "Graded"
 
         return RedirectResponse(
             url=f"/submissions/{submission_id}/review?msg=AI+Grading+complete!+Status:+{final_status}&type=success",

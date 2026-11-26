@@ -10,7 +10,7 @@ load_dotenv(BASE_DIR / ".env")
 
 # App Configurations
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-AI_MODEL = os.getenv("AI_MODEL", "gemini-2.5-flash").strip()
+AI_MODEL = os.getenv("AI_MODEL", "gemini-3.5-flash-lite").strip()
 SECRET_KEY = os.getenv("SECRET_KEY", "autograde_demo_secret_key_982341").strip()
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8000"))

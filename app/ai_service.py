@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import re
@@ -8,42 +9,87 @@ from app.database import get_db
 
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
+FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-flash-latest"
+]
+
 async def call_gemini_api(payload: dict, model_name: str = None) -> dict:
     """
-    Sends a request to the Google Gemini API using httpx.
+    Sends a request to Google Gemini API using httpx with automatic backoff retry
+    and fallback cascade across available models if experiencing 503 high demand or 429 rate limit.
     """
     if not GEMINI_API_KEY:
         raise ValueError("GEMINI_API_KEY is not configured in .env. Please add your key to enable live AI grading and OCR.")
         
-    model = (model_name or AI_MODEL).replace("models/", "")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
-    
+    primary_model = (model_name or AI_MODEL).replace("models/", "")
+    models_to_try = [primary_model]
+    for fb in FALLBACK_MODELS:
+        if fb not in models_to_try:
+            models_to_try.append(fb)
+
     headers = {"Content-Type": "application/json"}
-    
+    last_error = ""
+
     async with httpx.AsyncClient(timeout=45.0, verify=False) as client:
-        response = await client.post(url, headers=headers, json=payload)
-        
-        # If model is deprecated or overloaded, try fallback model gemini-3.5-flash
-        if response.status_code in {404, 503} and model != "gemini-3.5-flash":
-            fallback_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key={GEMINI_API_KEY}"
-            response = await client.post(fallback_url, headers=headers, json=payload)
-            
-        if response.status_code != 200:
-            error_detail = response.text
-            try:
-                err_json = response.json()
-                error_detail = err_json.get("error", {}).get("message", response.text)
-            except Exception:
-                pass
-            raise RuntimeError(f"Gemini API error ({response.status_code}): {error_detail}")
-            
-        data = response.json()
-        try:
-            candidate = data["candidates"][0]
-            text = candidate["content"]["parts"][0]["text"]
-            return {"raw_text": text}
-        except (KeyError, IndexError) as e:
-            raise RuntimeError(f"Unexpected response format from Gemini API: {data}")
+        for model in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+            for attempt in range(2):
+                try:
+                    response = await client.post(url, headers=headers, json=payload)
+                    if response.status_code == 200:
+                        data = response.json()
+                        try:
+                            candidate = data["candidates"][0]
+                            text = candidate["content"]["parts"][0]["text"]
+                            return {"raw_text": text, "model_used": model}
+                        except (KeyError, IndexError):
+                            raise RuntimeError(f"Unexpected response structure from Gemini API: {data}")
+
+                    elif response.status_code in {503, 429}:
+                        err_msg = ""
+                        try:
+                            err_msg = response.json().get("error", {}).get("message", "")
+                        except Exception:
+                            pass
+                        last_error = f"{model} busy ({response.status_code}): {err_msg or 'High demand'}"
+                        if attempt == 0:
+                            await asyncio.sleep(1.2)
+                            continue
+                        else:
+                            break  # Move to next model in cascade
+
+                    elif response.status_code in {404, 400}:
+                        err_msg = ""
+                        try:
+                            err_msg = response.json().get("error", {}).get("message", "")
+                        except Exception:
+                            pass
+                        last_error = f"{model} returned {response.status_code}: {err_msg}"
+                        break  # Immediately cascade to next model
+
+                    else:
+                        err_msg = response.text
+                        try:
+                            err_msg = response.json().get("error", {}).get("message", response.text)
+                        except Exception:
+                            pass
+                        last_error = f"{model} error ({response.status_code}): {err_msg}"
+                        break
+
+                except (httpx.TimeoutException, httpx.NetworkError) as net_err:
+                    last_error = f"{model} network/timeout error: {str(net_err)}"
+                    if attempt == 0:
+                        await asyncio.sleep(1.0)
+                        continue
+                    break
+                except Exception as ex:
+                    last_error = f"{model} error: {str(ex)}"
+                    break
+
+    raise RuntimeError(f"Gemini API temporarily busy: {last_error}")
 
 def clean_json_text(text: str) -> str:
     """Removes markdown code blocks around JSON if present."""
@@ -331,7 +377,7 @@ async def grade_submission_background(submission_id: int):
             cursor = conn.cursor()
             cursor.execute("""
                 UPDATE submissions
-                SET ai_score = ?, final_score = ?, total_score = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+                SET ai_score = ?, final_score = ?, total_score = ?, status = ?, teacher_notes = '', updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """, (total_awarded, total_awarded, total_awarded, final_status, submission_id))
 

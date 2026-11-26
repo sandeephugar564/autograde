@@ -579,6 +579,56 @@ async def toggle_publish_assignment(request: Request, assignment_id: int):
     status_msg = "Results+published+to+students!" if new_state == 1 else "Results+unpublished.+Students+cannot+see+grades."
     return RedirectResponse(url=f"/assignments/{assignment_id}?msg={status_msg}&type=success", status_code=303)
 
+@app.post("/assignments/{assignment_id}/delete")
+async def delete_assignment(request: Request, assignment_id: int):
+    """
+    Teacher deletes an assignment and all its questions, student submissions, and files.
+    """
+    teacher = get_current_teacher(request)
+    if not teacher:
+        return RedirectResponse(url="/auth/login", status_code=303)
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM assignments WHERE id = ? AND teacher_id = ?", (assignment_id, teacher["id"]))
+        assignment = cursor.fetchone()
+        if not assignment:
+            return RedirectResponse(url="/dashboard?msg=Assignment+not+found&type=error", status_code=303)
+
+        # 1. Fetch file paths for all submissions to remove files from disk
+        cursor.execute("SELECT file_path, file_paths FROM submissions WHERE assignment_id = ?", (assignment_id,))
+        subs = cursor.fetchall()
+        for sub in subs:
+            if sub["file_path"]:
+                try:
+                    p = Path(sub["file_path"])
+                    if p.exists():
+                        p.unlink()
+                except Exception:
+                    pass
+            try:
+                paths = json.loads(sub.get("file_paths") or "[]")
+                for path_str in paths:
+                    p = Path(path_str)
+                    if p.exists():
+                        p.unlink()
+            except Exception:
+                pass
+
+        # 2. Delete optional answer key file
+        if assignment.get("answer_key_file"):
+            try:
+                p = Path(assignment["answer_key_file"])
+                if p.exists():
+                    p.unlink()
+            except Exception:
+                pass
+
+        # 3. Delete assignment (cascades to questions, submissions, answers, enrollments)
+        cursor.execute("DELETE FROM assignments WHERE id = ?", (assignment_id,))
+
+    return RedirectResponse(url="/dashboard?msg=Assignment+deleted+successfully!&type=success", status_code=303)
+
 
 # ==========================================
 # UPLOAD SUBMISSION & TEXT EXTRACTION
@@ -895,6 +945,51 @@ async def update_submission_review(
         url=f"/submissions/{submission_id}/review?msg=Review+saved+and+grade+{new_status.lower()}!&type=success",
         status_code=303
     )
+
+@app.post("/submissions/{submission_id}/delete")
+async def delete_submission(request: Request, submission_id: int):
+    """
+    Teacher deletes an individual student submission and cleans up uploaded files.
+    """
+    teacher = get_current_teacher(request)
+    if not teacher:
+        return RedirectResponse(url="/auth/login", status_code=303)
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT s.*, a.teacher_id, s.assignment_id
+            FROM submissions s
+            JOIN assignments a ON s.assignment_id = a.id
+            WHERE s.id = ?
+        """, (submission_id,))
+        sub = cursor.fetchone()
+        if not sub or sub["teacher_id"] != teacher["id"]:
+            return RedirectResponse(url="/dashboard?msg=Submission+not+found&type=error", status_code=303)
+
+        assignment_id = sub["assignment_id"]
+
+        # Clean up files from disk
+        if sub["file_path"]:
+            try:
+                p = Path(sub["file_path"])
+                if p.exists():
+                    p.unlink()
+            except Exception:
+                pass
+        try:
+            paths = json.loads(sub.get("file_paths") or "[]")
+            for path_str in paths:
+                p = Path(path_str)
+                if p.exists():
+                    p.unlink()
+        except Exception:
+            pass
+
+        # Delete submission record (cascades to submission_answers)
+        cursor.execute("DELETE FROM submissions WHERE id = ?", (submission_id,))
+
+    return RedirectResponse(url=f"/assignments/{assignment_id}?msg=Student+submission+deleted+successfully!&type=success", status_code=303)
 
 
 # ==========================================

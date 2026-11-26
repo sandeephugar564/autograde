@@ -138,6 +138,11 @@
           <a href="/assignments/{{ a.id }}/results" title="Marks Table & CSV" class="p-2 text-slate-600 hover:text-teal-600 hover:bg-slate-100 rounded-lg transition">
             <i data-lucide="table" class="w-4 h-4"></i>
           </a>
+          <form action="/assignments/{{ a.id }}/delete" method="POST" class="inline" onsubmit="return confirm('Are you sure you want to delete assignment \'{{ a.title }}\'? All its questions and student submissions will be permanently deleted.');">
+            <button type="submit" class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Delete Assignment">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </form>
         </div>
       </div>
       {% endfor %}

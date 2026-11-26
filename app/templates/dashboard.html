@@ -8,8 +8,11 @@
   <!-- Welcome banner & actions -->
   <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
     <div>
-      <h1 class="text-2xl font-bold text-slate-900">Welcome, {{ current_teacher.name }}!</h1>
-      <p class="text-sm text-slate-500 mt-1">Manage assignments, upload student submissions, and review AI grades.</p>
+      <div class="flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider text-teal-700 bg-teal-50 border border-teal-100 px-2 py-0.5 rounded-md inline-block mb-1">
+        Teacher Portal
+      </div>
+      <h1 class="text-2xl font-bold text-slate-900">Welcome, {{ current_user.name }}!</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Manage assignments, share student join codes, and review AI-graded submissions.</p>
     </div>
     <div class="flex items-center space-x-3">
       <a href="/sample/seed" class="inline-flex items-center space-x-2 px-4 py-2.5 bg-teal-50 border border-teal-200 text-teal-700 text-sm font-semibold rounded-xl hover:bg-teal-100 transition shadow-sm">
@@ -30,7 +33,7 @@
     <div class="space-y-1">
       <span class="font-semibold">Notice: GEMINI_API_KEY is not set in `.env`</span>
       <p class="text-amber-700 text-xs">
-        You can still test and demo the platform with the pre-seeded sample data or explore the UI. To perform live OCR on new images and live AI grading, add your free Gemini API key to the <code class="font-mono bg-amber-100 px-1 py-0.5 rounded">.env</code> file.
+        To enable live Gemini AI vision handwriting OCR and rubric grading on newly uploaded student papers, configure your key in <code class="font-mono bg-amber-100 px-1 py-0.5 rounded">.env</code>.
       </p>
     </div>
   </div>
@@ -40,7 +43,7 @@
   <div>
     <div class="flex justify-between items-center mb-4">
       <h2 class="text-lg font-bold text-slate-800 flex items-center space-x-2">
-        <span>Your Assignments</span>
+        <span>Your Created Assignments</span>
         <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold">{{ assignments|length }}</span>
       </h2>
     </div>
@@ -51,8 +54,8 @@
       <div class="w-16 h-16 bg-teal-50 text-teal-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
         <i data-lucide="folder-plus" class="w-8 h-8"></i>
       </div>
-      <h3 class="text-lg font-bold text-slate-800 mb-1">No assignments yet</h3>
-      <p class="text-sm text-slate-500 mb-6">Create your first assignment with an answer key and rubric, or load our instant sample demo data to see AutoGrade in action.</p>
+      <h3 class="text-lg font-bold text-slate-800 mb-1">No assignments created yet</h3>
+      <p class="text-sm text-slate-500 mb-6">Create an assignment to get a unique join code and link to share with your students.</p>
       <div class="flex flex-col sm:flex-row justify-center gap-3">
         <a href="/sample/seed" class="inline-flex items-center justify-center space-x-2 px-5 py-2.5 bg-teal-50 border border-teal-300 text-teal-800 font-semibold text-sm rounded-xl hover:bg-teal-100 transition">
           <i data-lucide="sparkles" class="w-4 h-4"></i>
@@ -70,17 +73,16 @@
       {% for a in assignments %}
       <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
         <div>
-          <!-- Header: Subject & Strictness -->
+          <!-- Header: Subject & Code -->
           <div class="flex justify-between items-start mb-2">
             <span class="text-xs font-semibold uppercase tracking-wider text-teal-700 bg-teal-50 border border-teal-100 px-2 py-0.5 rounded-md">
               {{ a.subject }}
             </span>
-            <span class="text-xs font-medium px-2 py-0.5 rounded-full capitalize
-              {% if a.strictness == 'strict' %}bg-rose-50 text-rose-700 border border-rose-200
-              {% elif a.strictness == 'lenient' %}bg-emerald-50 text-emerald-700 border border-emerald-200
-              {% else %}bg-sky-50 text-sky-700 border border-sky-200{% endif %}">
-              {{ a.strictness }}
-            </span>
+            <div class="flex items-center space-x-1.5">
+              <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-200" title="Student Join Code">
+                Code: {{ a.code }}
+              </span>
+            </div>
           </div>
 
           <!-- Title -->
@@ -89,10 +91,14 @@
           </h3>
 
           <!-- Details -->
-          <div class="text-xs text-slate-500 space-y-1 mb-4">
+          <div class="text-xs text-slate-500 space-y-1.5 mb-4">
             <div class="flex items-center space-x-1.5">
               <i data-lucide="file-question" class="w-3.5 h-3.5 text-slate-400"></i>
               <span>{{ a.question_count }} Questions &bull; Total {{ a.total_marks }} Marks</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
+              <span>Due: <strong>{{ a.due_date or 'No deadline' }}</strong></span>
             </div>
             <div class="flex items-center space-x-1.5">
               <i data-lucide="users" class="w-3.5 h-3.5 text-slate-400"></i>
@@ -104,16 +110,30 @@
               <span>{{ a.needs_review_count }} Submission(s) Need Review</span>
             </div>
             {% endif %}
+            <div>
+              {% if a.is_published %}
+              <span class="inline-flex items-center space-x-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                <i data-lucide="check" class="w-3 h-3"></i>
+                <span>Published to Students</span>
+              </span>
+              {% else %}
+              <span class="inline-flex items-center space-x-1 text-[11px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                <i data-lucide="eye-off" class="w-3 h-3"></i>
+                <span>Results Draft (Unpublished)</span>
+              </span>
+              {% endif %}
+            </div>
           </div>
         </div>
 
         <!-- Footer buttons -->
         <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
-          <a href="/assignments/{{ a.id }}/upload" class="flex-1 text-center py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-lg transition border border-teal-200">
-            + Upload
-          </a>
+          <button onclick="navigator.clipboard.writeText(window.location.origin + '/join/{{ a.code }}'); alert('Share link copied to clipboard: ' + window.location.origin + '/join/{{ a.code }}');" class="py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-lg transition border border-teal-200 flex items-center space-x-1">
+            <i data-lucide="link" class="w-3.5 h-3.5"></i>
+            <span>Share Link</span>
+          </button>
           <a href="/assignments/{{ a.id }}" class="flex-1 text-center py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition">
-            Submissions
+            Submissions ({{ a.submission_count }})
           </a>
           <a href="/assignments/{{ a.id }}/results" title="Marks Table & CSV" class="p-2 text-slate-600 hover:text-teal-600 hover:bg-slate-100 rounded-lg transition">
             <i data-lucide="table" class="w-4 h-4"></i>

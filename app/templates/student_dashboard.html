@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block title %}Student Portal - Project AutoGrade{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Welcome & Join Assignment Bar -->
+  <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+    <div>
+      <div class="flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider text-teal-700 bg-teal-50 border border-teal-100 px-2 py-0.5 rounded-md inline-block mb-1">
+        Student Portal
+      </div>
+      <h1 class="text-2xl font-bold text-slate-900">Welcome, {{ current_user.name }}!</h1>
+      <p class="text-sm text-slate-500 mt-0.5">View your enrolled courses, submit answer papers, and check your grades.</p>
+    </div>
+
+    <!-- Join by Code Box -->
+    <form action="/student/join" method="POST" class="flex items-center space-x-2 w-full md:w-auto">
+      <div class="relative flex-1 md:w-48">
+        <i data-lucide="key" class="w-4 h-4 absolute left-3 top-3 text-slate-400"></i>
+        <input type="text" name="code" required placeholder="Enter Code (e.g. BIO101)" class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm font-mono uppercase tracking-wider">
+      </div>
+      <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition flex items-center space-x-1.5 flex-shrink-0">
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        <span>Join</span>
+      </button>
+    </form>
+  </div>
+
+  <!-- Joined Assignments Section -->
+  <div>
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-lg font-bold text-slate-800 flex items-center space-x-2">
+        <span>Your Joined Assignments</span>
+        <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold">{{ assignments|length }}</span>
+      </h2>
+    </div>
+
+    {% if assignments|length == 0 %}
+    <!-- Empty State -->
+    <div class="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center max-w-xl mx-auto my-8">
+      <div class="w-16 h-16 bg-teal-50 text-teal-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+        <i data-lucide="book-open" class="w-8 h-8"></i>
+      </div>
+      <h3 class="text-lg font-bold text-slate-800 mb-1">No assignments joined yet</h3>
+      <p class="text-sm text-slate-500 mb-6">Ask your teacher for the 6-character assignment code or link to join your first class assignment.</p>
+    </div>
+    {% else %}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {% for a in assignments %}
+      <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+        <div>
+          <!-- Header: Subject & Code -->
+          <div class="flex justify-between items-start mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-teal-700 bg-teal-50 border border-teal-100 px-2 py-0.5 rounded-md">
+              {{ a.subject }}
+            </span>
+            <span class="font-mono text-xs font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200">
+              #{{ a.code }}
+            </span>
+          </div>
+
+          <!-- Title -->
+          <h3 class="text-base font-bold text-slate-900 hover:text-teal-600 transition mb-2">
+            <a href="/student/assignments/{{ a.id }}">{{ a.title }}</a>
+          </h3>
+
+          <!-- Details & Due Date -->
+          <div class="text-xs text-slate-500 space-y-1.5 mb-4">
+            <div class="flex items-center space-x-1.5">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
+              <span>Due: <strong>{{ a.due_date or 'No deadline' }}</strong></span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <i data-lucide="award" class="w-3.5 h-3.5 text-slate-400"></i>
+              <span>Total Marks: <strong>{{ a.total_marks }}</strong></span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i>
+              <span>Teacher: {{ a.teacher_name }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Submission Status Badge & Action Button -->
+        <div class="pt-4 border-t border-slate-100 flex items-center justify-between">
+          {% if a.submission %}
+            {% if a.is_published %}
+            <div class="flex flex-col">
+              <span class="text-[10px] text-slate-400 uppercase font-semibold">Your Score</span>
+              <span class="font-black text-teal-800 text-sm">{{ a.submission.total_score }} / {{ a.total_marks }}</span>
+            </div>
+            <a href="/student/assignments/{{ a.id }}" class="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-lg border border-emerald-200 transition">
+              View Grades
+            </a>
+            {% else %}
+            <div>
+              <span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center space-x-1">
+                <i data-lucide="clock" class="w-3 h-3"></i>
+                <span>Under review</span>
+              </span>
+            </div>
+            <a href="/student/assignments/{{ a.id }}" class="py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition">
+              View Status
+            </a>
+            {% endif %}
+          {% else %}
+            <div>
+              <span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                Not Submitted
+              </span>
+            </div>
+            <a href="/student/assignments/{{ a.id }}" class="py-2 px-3 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition shadow-sm">
+              Submit Paper &rarr;
+            </a>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

@@ -14,26 +14,60 @@
         <span class="text-slate-700 font-medium">{{ assignment.subject }}</span>
       </div>
       <h1 class="text-2xl font-bold text-slate-900">{{ assignment.title }}</h1>
-      <div class="flex items-center space-x-3 text-xs text-slate-500 mt-2">
+      <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-2">
         <span class="px-2 py-0.5 rounded bg-teal-50 border border-teal-100 text-teal-800 font-semibold">{{ assignment.subject }}</span>
         <span>&bull;</span>
         <span>Total Marks: <strong class="text-slate-800">{{ assignment.total_marks }}</strong></span>
         <span>&bull;</span>
-        <span>Strictness: <span class="capitalize font-semibold text-slate-700">{{ assignment.strictness }}</span></span>
+        <span>Due Date: <strong class="text-slate-800">{{ assignment.due_date or 'No deadline' }}</strong></span>
         <span>&bull;</span>
         <span>Questions: <strong class="text-slate-800">{{ questions|length }}</strong></span>
       </div>
     </div>
     
-    <div class="flex items-center space-x-3">
+    <div class="flex flex-wrap items-center gap-3">
+      <!-- Publish Results Button -->
+      <form action="/assignments/{{ assignment.id }}/publish" method="POST">
+        {% if assignment.is_published %}
+        <button type="submit" class="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-semibold rounded-xl transition flex items-center space-x-1.5 shadow-sm" title="Click to unpublish">
+          <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600"></i>
+          <span>Published to Students</span>
+        </button>
+        {% else %}
+        <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition flex items-center space-x-1.5 shadow-sm">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>Publish Results to Students</span>
+        </button>
+        {% endif %}
+      </form>
+
       <a href="/assignments/{{ assignment.id }}/results" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition flex items-center space-x-1.5">
         <i data-lucide="table" class="w-4 h-4"></i>
         <span>Marks Table & CSV</span>
       </a>
-      <a href="/assignments/{{ assignment.id }}/upload" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition flex items-center space-x-1.5 shadow-sm">
-        <i data-lucide="upload" class="w-4 h-4"></i>
-        <span>Upload Student Paper</span>
+      <a href="/assignments/{{ assignment.id }}/upload" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition flex items-center space-x-1" title="Upload paper manually on behalf of student">
+        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+        <span>Manual Upload</span>
       </a>
+    </div>
+  </div>
+
+  <!-- Student Join Code & Share Link Banner -->
+  <div class="bg-teal-50 border border-teal-200 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div class="space-y-1">
+      <div class="flex items-center space-x-2">
+        <span class="text-xs font-bold uppercase tracking-wider text-teal-800">Student Join Code:</span>
+        <span class="font-mono text-base font-black bg-white text-teal-900 px-3 py-1 rounded-lg border border-teal-300 tracking-wider">
+          {{ assignment.code }}
+        </span>
+      </div>
+      <p class="text-xs text-teal-700">Give this code or the shareable link to your students to submit their answer papers.</p>
+    </div>
+    <div>
+      <button onclick="navigator.clipboard.writeText(window.location.origin + '/join/{{ assignment.code }}'); alert('Share link copied to clipboard!\n' + window.location.origin + '/join/{{ assignment.code }}');" class="px-4 py-2 bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 text-xs font-bold rounded-xl transition flex items-center space-x-2 shadow-sm">
+        <i data-lucide="copy" class="w-4 h-4 text-teal-600"></i>
+        <span>Copy Share Link for Students</span>
+      </button>
     </div>
   </div>
 
@@ -43,8 +77,16 @@
       <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
         <i data-lucide="users" class="w-5 h-5 text-teal-600"></i>
         <span>Student Submissions</span>
-        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">{{ submissions|length }}</span>
+        <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">{{ submissions|length }}</span>
       </h2>
+      <div class="text-xs text-slate-500">
+        Results Status: 
+        {% if assignment.is_published %}
+        <span class="font-semibold text-emerald-700">Visible to Students</span>
+        {% else %}
+        <span class="font-semibold text-slate-600">Draft (Hidden from Students)</span>
+        {% endif %}
+      </div>
     </div>
 
     {% if submissions|length == 0 %}
@@ -53,12 +95,8 @@
       <div class="w-12 h-12 bg-teal-50 text-teal-600 rounded-xl flex items-center justify-center mx-auto mb-3">
         <i data-lucide="inbox" class="w-6 h-6"></i>
       </div>
-      <h3 class="text-sm font-bold text-slate-800 mb-1">No submissions yet for this assignment</h3>
-      <p class="text-xs text-slate-500 mb-4">Upload a student's answer paper (PDF, DOCX, JPG, or PNG) to extract text and grade it with AI.</p>
-      <a href="/assignments/{{ assignment.id }}/upload" class="inline-flex items-center space-x-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs rounded-lg transition shadow-sm">
-        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-        <span>Upload First Submission</span>
-      </a>
+      <h3 class="text-sm font-bold text-slate-800 mb-1">No student submissions yet</h3>
+      <p class="text-xs text-slate-500 mb-4">Share code <strong class="font-mono text-teal-800">{{ assignment.code }}</strong> with your students. When they upload their papers, they will appear here automatically with AI grades.</p>
     </div>
     {% else %}
     <div class="overflow-x-auto">
@@ -67,7 +105,7 @@
           <tr class="border-b border-slate-100 text-xs uppercase tracking-wider text-slate-500 bg-slate-50/50">
             <th class="py-3 px-4 font-semibold">Student Name</th>
             <th class="py-3 px-4 font-semibold">Roll Number</th>
-            <th class="py-3 px-4 font-semibold">File</th>
+            <th class="py-3 px-4 font-semibold">Paper File</th>
             <th class="py-3 px-4 font-semibold">Total Score</th>
             <th class="py-3 px-4 font-semibold">Status</th>
             <th class="py-3 px-4 font-semibold text-right">Actions</th>
@@ -93,10 +131,12 @@
                 {% if sub.status == 'Approved' %}bg-emerald-50 text-emerald-700 border border-emerald-200
                 {% elif sub.status == 'Needs Review' %}bg-amber-50 text-amber-700 border border-amber-200
                 {% elif sub.status == 'Graded' %}bg-teal-50 text-teal-700 border border-teal-200
+                {% elif sub.status == 'Grading' %}bg-sky-50 text-sky-700 border border-sky-200
                 {% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
                 {% if sub.status == 'Approved' %}<i data-lucide="check" class="w-3 h-3"></i>
                 {% elif sub.status == 'Needs Review' %}<i data-lucide="alert-circle" class="w-3 h-3"></i>
                 {% elif sub.status == 'Graded' %}<i data-lucide="sparkles" class="w-3 h-3"></i>
+                {% elif sub.status == 'Grading' %}<div class="loader-spinner !w-3 !h-3 mr-1"></div>
                 {% endif %}
                 <span>{{ sub.status }}</span>
               </span>
@@ -104,7 +144,7 @@
             <td class="py-3 px-4 text-right">
               <a href="/submissions/{{ sub.id }}/review" class="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-lg border border-teal-200 transition">
                 <i data-lucide="eye" class="w-3.5 h-3.5"></i>
-                <span>Review & Grade</span>
+                <span>Review & Override</span>
               </a>
             </td>
           </tr>
@@ -115,12 +155,12 @@
     {% endif %}
   </div>
 
-  <!-- Questions & Model Answers Overview (Collapsible / Reference) -->
+  <!-- Questions & Model Answers Overview -->
   <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
     <div class="flex justify-between items-center cursor-pointer" onclick="toggleQuestionsList()">
       <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
         <i data-lucide="book-open" class="w-5 h-5 text-teal-600"></i>
-        <span>Assignment Questions & Answer Key</span>
+        <span>Assignment Questions & Master Answer Key</span>
       </h2>
       <button type="button" class="text-slate-400 hover:text-slate-600 p-1">
         <i id="questions-toggle-icon" data-lucide="chevron-down" class="w-5 h-5"></i>

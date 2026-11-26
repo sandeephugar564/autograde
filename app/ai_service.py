@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 import httpx
 from app.config import GEMINI_API_KEY, AI_MODEL
+from app.database import get_db
 
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -53,24 +54,26 @@ def clean_json_text(text: str) -> str:
     return text.strip()
 
 async def ocr_handwriting_and_split(image_bytes: bytes, mime_type: str, questions: list[dict]) -> dict[int, str]:
+    """Single image handwriting OCR."""
+    return await ocr_multiple_images_and_split([(image_bytes, mime_type)], questions)
+
+async def ocr_multiple_images_and_split(images_list: list[tuple[bytes, str]], questions: list[dict]) -> dict[int, str]:
     """
-    Uses Gemini Vision to read handwritten or scanned student paper
+    Uses Gemini Vision to read handwritten or scanned student paper (supporting multiple pages/photos)
     and split the transcribed text by question number.
     Returns: { question_number: student_answer_text }
     """
-    b64_image = base64.b64encode(image_bytes).decode("utf-8")
-    
     q_desc = "\n".join([f"Question {q['question_number']}: {q['question_text']}" for q in questions])
     
     prompt = f"""You are an expert OCR vision system assisting a teacher in grading student submissions.
-Read the student's submission from the image carefully, transcribing all text and handwriting.
+Read the student's submission from the provided image(s) carefully, transcribing all text and handwriting across all pages.
 Then, map the student's written answers to the respective questions below:
 
 QUESTIONS:
 {q_desc}
 
 INSTRUCTIONS:
-1. Accurately transcribe handwriting, equations, and typed text.
+1. Accurately transcribe handwriting, equations, diagrams/descriptions, and text.
 2. Separate the student's answers by question number.
 3. If an answer to a question is missing or unattempted, return an empty string for that question.
 4. Output STRICTLY a valid JSON object where keys are the question numbers as strings (e.g. "1", "2") and values are the student's transcribed text.
@@ -82,18 +85,18 @@ Output format example:
 }}
 """
     
+    parts = [{"text": prompt}]
+    for img_bytes, mtype in images_list:
+        b64_image = base64.b64encode(img_bytes).decode("utf-8")
+        parts.append({
+            "inline_data": {
+                "mime_type": mtype,
+                "data": b64_image
+            }
+        })
+    
     payload = {
-        "contents": [{
-            "parts": [
-                {"text": prompt},
-                {
-                    "inline_data": {
-                        "mime_type": mime_type,
-                        "data": b64_image
-                    }
-                }
-            ]
-        }],
+        "contents": [{"parts": parts}],
         "generationConfig": {
             "temperature": 0.1,
             "response_mime_type": "application/json"
@@ -112,7 +115,6 @@ Output format example:
             result[q_num] = str(val).strip()
         return result
     except Exception:
-        # Fallback: return raw text as question 1
         return {q["question_number"]: raw if idx == 0 else "" for idx, q in enumerate(questions)}
 
 async def grade_student_answer(
@@ -183,7 +185,7 @@ Output STRICTLY a valid JSON object with EXACTLY these keys:
             
             # Schema validation
             marks = float(data.get("marks_awarded", 0.0))
-            marks = max(0.0, min(marks, max_marks)) # Clamp marks to [0, max_marks]
+            marks = max(0.0, min(marks, max_marks))
             
             status_val = str(data.get("status", "partial")).lower().strip()
             if status_val not in {"correct", "partial", "incorrect"}:
@@ -206,7 +208,6 @@ Output STRICTLY a valid JSON object with EXACTLY these keys:
         except Exception as e:
             last_error = e
             if attempt < retries:
-                # Add instruction to strictly return pure JSON on retry
                 payload["contents"].append({
                     "role": "model",
                     "parts": [{"text": "I will format my response as pure JSON without markdown."}]
@@ -216,5 +217,129 @@ Output STRICTLY a valid JSON object with EXACTLY these keys:
                     "parts": [{"text": "Retry and provide only valid JSON adhering to the specified schema."}]
                 })
     
-    # Fallback if AI call failed completely
     raise RuntimeError(f"Grading failed after retries: {str(last_error)}")
+
+async def grade_submission_background(submission_id: int):
+    """
+    Background worker that runs OCR (if needed) and grades all answers with Gemini AI.
+    Updates the database asynchronously so student upload does not freeze.
+    """
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE submissions SET status = 'Grading' WHERE id = ?", (submission_id,))
+        cursor.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,))
+        sub = cursor.fetchone()
+        if not sub:
+            return
+            
+        cursor.execute("SELECT * FROM assignments WHERE id = ?", (sub["assignment_id"],))
+        assignment = cursor.fetchone()
+        
+        cursor.execute("SELECT * FROM questions WHERE assignment_id = ? ORDER BY question_number ASC", (sub["assignment_id"],))
+        questions = cursor.fetchall()
+        
+        cursor.execute("SELECT * FROM submission_answers WHERE submission_id = ? ORDER BY id ASC", (submission_id,))
+        answers = cursor.fetchall()
+
+    try:
+        # 1. Parse file paths (handles multi-photo uploads)
+        try:
+            file_paths = json.loads(sub.get("file_paths") or "[]")
+        except Exception:
+            file_paths = []
+        if not file_paths and sub.get("file_path"):
+            file_paths = [sub["file_path"]]
+
+        # 2. Check for images requiring handwriting OCR
+        image_tuples = []
+        for fp in file_paths:
+            path_obj = Path(fp)
+            ext = path_obj.suffix.lower()
+            if ext in {".jpg", ".jpeg", ".png"} and path_obj.exists():
+                mtype = "image/png" if ext == ".png" else "image/jpeg"
+                with open(path_obj, "rb") as f:
+                    image_tuples.append((f.read(), mtype))
+
+        # Run vision OCR across images if present and API key is set
+        if image_tuples and GEMINI_API_KEY:
+            transcribed = await ocr_multiple_images_and_split(image_tuples, questions)
+            with get_db() as conn:
+                cursor = conn.cursor()
+                raw_text_parts = []
+                for q in questions:
+                    q_num = q["question_number"]
+                    ans_text = transcribed.get(q_num, "")
+                    if ans_text:
+                        raw_text_parts.append(f"Question {q_num}:\n{ans_text}")
+                        cursor.execute("""
+                            UPDATE submission_answers SET student_answer = ?
+                            WHERE submission_id = ? AND question_id = ?
+                        """, (ans_text, submission_id, q["id"]))
+                if raw_text_parts:
+                    cursor.execute("""
+                        UPDATE submissions SET extracted_raw_text = ? WHERE id = ?
+                    """, ("\n\n".join(raw_text_parts), submission_id))
+                
+                # Reload answers
+                cursor.execute("SELECT * FROM submission_answers WHERE submission_id = ? ORDER BY id ASC", (submission_id,))
+                answers = cursor.fetchall()
+
+        # 3. Grade each answer with Gemini
+        total_awarded = 0.0
+        any_needs_review = False
+        strictness = assignment.get("strictness", "balanced") if assignment else "balanced"
+
+        for ans in answers:
+            matching_q = next((q for q in questions if q["id"] == ans["question_id"]), None)
+            if not matching_q:
+                continue
+
+            student_ans = ans.get("student_answer") or ""
+            graded = await grade_student_answer(
+                question=matching_q,
+                student_answer=student_ans,
+                strictness=strictness
+            )
+
+            marks = graded["marks_awarded"]
+            total_awarded += marks
+            if graded["needs_review"] == 1:
+                any_needs_review = True
+
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute("""
+                    UPDATE submission_answers
+                    SET marks_awarded = ?, status = ?, reasoning = ?, missing_points = ?,
+                        feedback = ?, confidence = ?, needs_review = ?
+                    WHERE id = ?
+                """, (
+                    marks,
+                    graded["status"],
+                    graded["reasoning"],
+                    graded["missing_points"],
+                    graded["feedback"],
+                    graded["confidence"],
+                    graded["needs_review"],
+                    ans["id"]
+                ))
+
+        final_status = "Needs Review" if any_needs_review else "Graded"
+        total_awarded = round(total_awarded, 1)
+
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE submissions
+                SET ai_score = ?, final_score = ?, total_score = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (total_awarded, total_awarded, total_awarded, final_status, submission_id))
+
+    except Exception as e:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE submissions
+                SET status = 'Failed', teacher_notes = ?
+                WHERE id = ?
+            """, (f"Grading error: {str(e)}", submission_id))

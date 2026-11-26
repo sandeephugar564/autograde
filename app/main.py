@@ -3,10 +3,11 @@ import io
 import csv
 import json
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException, Depends
+from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException, Depends, BackgroundTasks
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -14,12 +15,17 @@ from fastapi.templating import Jinja2Templates
 from app.config import (
     BASE_DIR, UPLOAD_DIR, GEMINI_API_KEY, AI_MODEL, HOST, PORT
 )
-from app.database import get_db, init_db
+from app.database import get_db, init_db, generate_assignment_code
 from app.auth import (
-    hash_password, verify_password, create_session_token, get_current_teacher
+    hash_password, verify_password, create_session_token,
+    get_current_user, get_current_teacher, get_current_student
 )
-from app.extractor import validate_file, analyze_image_quality, extract_typed_text
-from app.ai_service import ocr_handwriting_and_split, grade_student_answer
+from app.extractor import (
+    validate_file, analyze_image_quality, extract_typed_text, process_submission_files
+)
+from app.ai_service import (
+    ocr_handwriting_and_split, grade_student_answer, grade_submission_background
+)
 from app.sample_seed import seed_sample_data
 
 # Initialize Database
@@ -36,10 +42,12 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
 
 # Global Template Context Helper
 def template_context(request: Request, **kwargs):
-    teacher = get_current_teacher(request)
+    user = get_current_user(request)
     context = {
         "request": request,
-        "current_teacher": teacher,
+        "current_user": user,
+        "current_teacher": user if user and user.get("role") == "teacher" else None,
+        "current_student": user if user and user.get("role") == "student" else None,
         "has_api_key": bool(GEMINI_API_KEY),
         "ai_model_name": AI_MODEL,
         "alert_msg": request.query_params.get("msg"),
@@ -52,6 +60,18 @@ def render_template(request: Request, name: str, **kwargs):
     context = template_context(request, **kwargs)
     return templates.TemplateResponse(request, name, context)
 
+def check_is_past_due(due_date_str: Optional[str]) -> bool:
+    if not due_date_str:
+        return False
+    try:
+        clean_str = due_date_str.strip().replace("T", " ")
+        if len(clean_str) == 10:
+            clean_str += " 23:59:59"
+        due_dt = datetime.fromisoformat(clean_str)
+        return datetime.now() > due_dt
+    except Exception:
+        return False
+
 
 # ==========================================
 # AUTHENTICATION & SESSIONS
@@ -59,15 +79,19 @@ def render_template(request: Request, name: str, **kwargs):
 
 @app.get("/", response_class=HTMLResponse)
 async def index_redirect(request: Request):
-    teacher = get_current_teacher(request)
-    if teacher:
+    user = get_current_user(request)
+    if user:
+        if user["role"] == "student":
+            return RedirectResponse(url="/student/dashboard", status_code=303)
         return RedirectResponse(url="/dashboard", status_code=303)
     return RedirectResponse(url="/auth/login", status_code=303)
 
 @app.get("/auth/login", response_class=HTMLResponse)
 async def login_page(request: Request):
-    teacher = get_current_teacher(request)
-    if teacher:
+    user = get_current_user(request)
+    if user:
+        if user["role"] == "student":
+            return RedirectResponse(url="/student/dashboard", status_code=303)
         return RedirectResponse(url="/dashboard", status_code=303)
     return render_template(request, "login.html")
 
@@ -77,16 +101,26 @@ async def login_submit(
     email: str = Form(...),
     password: str = Form(...)
 ):
+    email_clean = email.strip().lower()
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, name, email, password_hash FROM teachers WHERE email = ?", (email.strip().lower(),))
-        teacher = cursor.fetchone()
+        cursor.execute("SELECT id, name, email, password_hash, role FROM users WHERE email = ?", (email_clean,))
+        user = cursor.fetchone()
         
-    if not teacher or not verify_password(password, teacher["password_hash"]):
+    if not user or not verify_password(password, user["password_hash"]):
         return RedirectResponse(url="/auth/login?msg=Invalid+email+or+password&type=error", status_code=303)
         
-    response = RedirectResponse(url="/dashboard", status_code=303)
-    token = create_session_token(teacher["id"])
+    token = create_session_token(user["id"], user["role"])
+    
+    next_url = request.query_params.get("next")
+    if next_url and next_url.startswith("/"):
+        dest = next_url
+    elif user["role"] == "student":
+        dest = "/student/dashboard"
+    else:
+        dest = "/dashboard"
+        
+    response = RedirectResponse(url=dest, status_code=303)
     response.set_cookie(key="session", value=token, httponly=True, samesite="lax", max_age=86400 * 7)
     return response
 
@@ -96,26 +130,37 @@ async def register_page(request: Request):
 
 @app.post("/auth/register")
 async def register_submit(
+    request: Request,
     name: str = Form(...),
     email: str = Form(...),
-    password: str = Form(...)
+    password: str = Form(...),
+    role: str = Form("teacher")
 ):
     email_clean = email.strip().lower()
+    user_role = "student" if role.strip().lower() == "student" else "teacher"
     pw_hash = hash_password(password)
     
     try:
         with get_db() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "INSERT INTO teachers (name, email, password_hash) VALUES (?, ?, ?)",
-                (name.strip(), email_clean, pw_hash)
+                "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+                (name.strip(), email_clean, pw_hash, user_role)
             )
-            teacher_id = cursor.lastrowid
+            user_id = cursor.lastrowid
     except Exception:
         return RedirectResponse(url="/auth/login?msg=Email+already+registered.+Please+sign+in.&type=warning#register", status_code=303)
 
-    response = RedirectResponse(url="/dashboard?msg=Account+created+successfully!&type=success", status_code=303)
-    token = create_session_token(teacher_id)
+    token = create_session_token(user_id, user_role)
+    next_url = request.query_params.get("next")
+    if next_url and next_url.startswith("/"):
+        dest = next_url
+    elif user_role == "student":
+        dest = "/student/dashboard?msg=Student+account+created+successfully!&type=success"
+    else:
+        dest = "/dashboard?msg=Teacher+account+created+successfully!&type=success"
+
+    response = RedirectResponse(url=dest, status_code=303)
     response.set_cookie(key="session", value=token, httponly=True, samesite="lax", max_age=86400 * 7)
     return response
 
@@ -125,9 +170,273 @@ async def logout():
     response.delete_cookie(key="session")
     return response
 
+# ==========================================
+# STUDENT JOIN & PORTAL
+# ==========================================
+
+@app.get("/join/{code}")
+async def join_assignment_link(request: Request, code: str):
+    """
+    Shareable link handler for student assignment enrollment: /join/{code}
+    """
+    code_clean = code.strip().upper()
+    user = get_current_user(request)
+    
+    # If not logged in, redirect to login with return path
+    if not user:
+        return RedirectResponse(
+            url=f"/auth/login?next=/join/{code_clean}&msg=Please+sign+in+or+register+as+a+student+to+join&type=info",
+            status_code=303
+        )
+        
+    if user["role"] != "student":
+        return RedirectResponse(
+            url="/dashboard?msg=You+are+signed+in+as+a+Teacher.+Only+students+can+join+assignments.&type=warning",
+            status_code=303
+        )
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM assignments WHERE code = ?", (code_clean,))
+        assignment = cursor.fetchone()
+        if not assignment:
+            return RedirectResponse(url="/student/dashboard?msg=Invalid+assignment+code.+Please+check+with+your+teacher.&type=error", status_code=303)
+            
+        cursor.execute("INSERT OR IGNORE INTO enrollments (student_id, assignment_id) VALUES (?, ?)", (user["id"], assignment["id"]))
+
+    return RedirectResponse(url=f"/student/assignments/{assignment['id']}?msg=Joined+assignment+successfully!&type=success", status_code=303)
+
+@app.post("/student/join")
+async def student_join_code(request: Request, code: str = Form(...)):
+    """
+    Student enters assignment code manually on the student dashboard.
+    """
+    student = get_current_student(request)
+    if not student:
+        return RedirectResponse(url="/auth/login", status_code=303)
+        
+    code_clean = code.strip().upper()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM assignments WHERE code = ?", (code_clean,))
+        assignment = cursor.fetchone()
+        if not assignment:
+            return RedirectResponse(url="/student/dashboard?msg=Assignment+code+not+found.+Please+check+and+try+again.&type=error", status_code=303)
+            
+        cursor.execute("INSERT OR IGNORE INTO enrollments (student_id, assignment_id) VALUES (?, ?)", (student["id"], assignment["id"]))
+
+    return RedirectResponse(url=f"/student/assignments/{assignment['id']}?msg=Joined+assignment+successfully!&type=success", status_code=303)
+
+@app.get("/student/dashboard", response_class=HTMLResponse)
+async def student_dashboard_page(request: Request):
+    student = get_current_student(request)
+    if not student:
+        return RedirectResponse(url="/auth/login", status_code=303)
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT 
+                a.id, a.title, a.subject, a.total_marks, a.due_date, a.code, a.is_published,
+                u.name as teacher_name,
+                s.id as submission_id, s.status as submission_status,
+                s.total_score, s.ai_score, s.final_score, s.created_at as submitted_at,
+                s.is_published as sub_is_published
+            FROM enrollments e
+            JOIN assignments a ON e.assignment_id = a.id
+            JOIN users u ON a.teacher_id = u.id
+            LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = ?
+            WHERE e.student_id = ?
+            ORDER BY a.created_at DESC
+        """, (student["id"], student["id"]))
+        assignments = cursor.fetchall()
+
+    return render_template(request, "student_dashboard.html", assignments=assignments)
+
+@app.get("/student/assignments/{assignment_id}", response_class=HTMLResponse)
+async def student_assignment_page(request: Request, assignment_id: int):
+    student = get_current_student(request)
+    if not student:
+        return RedirectResponse(url="/auth/login", status_code=303)
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT a.*, u.name as teacher_name
+            FROM assignments a
+            JOIN users u ON a.teacher_id = u.id
+            WHERE a.id = ?
+        """, (assignment_id,))
+        assignment = cursor.fetchone()
+        if not assignment:
+            return RedirectResponse(url="/student/dashboard?msg=Assignment+not+found&type=error", status_code=303)
+
+        # Auto-enroll student if not enrolled yet
+        cursor.execute("INSERT OR IGNORE INTO enrollments (student_id, assignment_id) VALUES (?, ?)", (student["id"], assignment_id))
+
+        # Check existing submission for this student
+        cursor.execute("SELECT * FROM submissions WHERE assignment_id = ? AND student_id = ?", (assignment_id, student["id"]))
+        submission = cursor.fetchone()
+
+        answers = []
+        if submission:
+            cursor.execute("""
+                SELECT sa.*, q.question_number, q.question_text, q.max_marks
+                FROM submission_answers sa
+                JOIN questions q ON sa.question_id = q.id
+                WHERE sa.submission_id = ?
+                ORDER BY q.question_number ASC
+            """, (submission["id"],))
+            answers = cursor.fetchall()
+
+        # Questions list for students (note: never exposes model_answer or rubric_notes)
+        cursor.execute("""
+            SELECT question_number, question_text, max_marks
+            FROM questions
+            WHERE assignment_id = ?
+            ORDER BY question_number ASC
+        """, (assignment_id,))
+        questions = cursor.fetchall()
+
+    is_past_due = check_is_past_due(assignment["due_date"])
+
+    return render_template(
+        request,
+        "student_assignment.html",
+        assignment=assignment,
+        questions=questions,
+        submission=submission,
+        answers=answers,
+        is_past_due=is_past_due,
+        teacher={"name": assignment["teacher_name"]}
+    )
+
+@app.post("/student/assignments/{assignment_id}/submit")
+async def student_assignment_submit(
+    request: Request,
+    assignment_id: int,
+    background_tasks: BackgroundTasks,
+    student_roll: str = Form(...),
+    files: list[UploadFile] = File(...)
+):
+    student = get_current_student(request)
+    if not student:
+        return RedirectResponse(url="/auth/login", status_code=303)
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM assignments WHERE id = ?", (assignment_id,))
+        assignment = cursor.fetchone()
+        if not assignment:
+            return RedirectResponse(url="/student/dashboard?msg=Assignment+not+found&type=error", status_code=303)
+
+        cursor.execute("SELECT * FROM questions WHERE assignment_id = ? ORDER BY question_number ASC", (assignment_id,))
+        questions = cursor.fetchall()
+
+    # 1. Check Due Date
+    if check_is_past_due(assignment["due_date"]):
+        return RedirectResponse(
+            url=f"/student/assignments/{assignment_id}?msg=Submission+failed:+The+due+date+has+passed.&type=error",
+            status_code=303
+        )
+
+    # 2. Process Files (PDF, DOCX, or multiple images)
+    try:
+        proc_result = await process_submission_files(files, questions)
+    except Exception as e:
+        return RedirectResponse(
+            url=f"/student/assignments/{assignment_id}?msg=File+processing+error:+{str(e)}&type=error",
+            status_code=303
+        )
+
+    saved_paths = proc_result["saved_paths"]
+    extracted_text = proc_result["extracted_text"]
+    question_answers_map = proc_result["question_answers_map"]
+    quality_warnings = proc_result["quality_warnings"]
+    primary_path = saved_paths[0] if saved_paths else ""
+    original_filenames = ", ".join([f.filename for f in files if f.filename])
+    file_type = files[0].content_type or "application/octet-stream" if files else ""
+
+    # 3. Store or Update Submission
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM submissions WHERE assignment_id = ? AND student_id = ?", (assignment_id, student["id"]))
+        existing_sub = cursor.fetchone()
+
+        if existing_sub:
+            submission_id = existing_sub["id"]
+            cursor.execute("""
+                UPDATE submissions
+                SET student_roll = ?, file_path = ?, file_paths = ?, file_type = ?,
+                    original_filename = ?, extracted_raw_text = ?, status = 'Grading',
+                    total_score = 0.0, ai_score = 0.0, final_score = 0.0,
+                    teacher_notes = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (
+                student_roll.strip(),
+                primary_path,
+                json.dumps(saved_paths),
+                file_type,
+                original_filenames,
+                extracted_text,
+                "; ".join(quality_warnings) if quality_warnings else "",
+                submission_id
+            ))
+            cursor.execute("DELETE FROM submission_answers WHERE submission_id = ?", (submission_id,))
+        else:
+            cursor.execute("""
+                INSERT INTO submissions (
+                    assignment_id, student_id, student_name, student_roll,
+                    file_path, file_paths, file_type, original_filename,
+                    extracted_raw_text, status, total_score, ai_score, final_score,
+                    is_published, teacher_notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Grading', 0.0, 0.0, 0.0, ?, ?)
+            """, (
+                assignment_id,
+                student["id"],
+                student["name"],
+                student_roll.strip(),
+                primary_path,
+                json.dumps(saved_paths),
+                file_type,
+                original_filenames,
+                extracted_text,
+                assignment["is_published"],
+                "; ".join(quality_warnings) if quality_warnings else ""
+            ))
+            submission_id = cursor.lastrowid
+
+        # Insert placeholder answers for grading
+        for q in questions:
+            q_num = q["question_number"]
+            s_ans = question_answers_map.get(q_num, "")
+            cursor.execute("""
+                INSERT INTO submission_answers (
+                    submission_id, question_id, student_answer, marks_awarded, max_marks,
+                    status, reasoning, missing_points, feedback, confidence, needs_review
+                ) VALUES (?, ?, ?, 0.0, ?, 'pending', 'Grading with AI in progress...', '', '', 1.0, 0)
+            """, (
+                submission_id,
+                q["id"],
+                s_ans,
+                q["max_marks"]
+            ))
+
+    # 4. Trigger Non-blocking Background AI Grading
+    background_tasks.add_task(grade_submission_background, submission_id)
+
+    msg = "Answer+paper+submitted+successfully!+AI+grading+is+in+progress+in+the+background."
+    if quality_warnings:
+        msg += "+Notice:+" + "+".join(quality_warnings[:1])
+
+    return RedirectResponse(
+        url=f"/student/assignments/{assignment_id}?msg={msg}&type=success",
+        status_code=303
+    )
+
 
 # ==========================================
-# TEACHER DASHBOARD
+# TEACHER DASHBOARD & ASSIGNMENTS
 # ==========================================
 
 @app.get("/dashboard", response_class=HTMLResponse)
@@ -138,10 +447,10 @@ async def dashboard_page(request: Request):
         
     with get_db() as conn:
         cursor = conn.cursor()
-        # Query assignments owned by this teacher with submission metrics
         cursor.execute("""
             SELECT 
                 a.id, a.title, a.subject, a.total_marks, a.strictness, a.created_at,
+                a.code, a.due_date, a.is_published,
                 (SELECT COUNT(*) FROM questions q WHERE q.assignment_id = a.id) as question_count,
                 (SELECT COUNT(*) FROM submissions s WHERE s.assignment_id = a.id) as submission_count,
                 (SELECT COUNT(*) FROM submissions s WHERE s.assignment_id = a.id AND s.status = 'Needs Review') as needs_review_count
@@ -152,11 +461,6 @@ async def dashboard_page(request: Request):
         assignments = cursor.fetchall()
         
     return render_template(request, "dashboard.html", assignments=assignments)
-
-
-# ==========================================
-# ASSIGNMENTS
-# ==========================================
 
 @app.get("/assignments/new", response_class=HTMLResponse)
 async def assignment_new_page(request: Request):
@@ -172,7 +476,9 @@ async def assignment_new_submit(
     subject: str = Form(...),
     total_marks: float = Form(...),
     strictness: str = Form(...),
-    questions_json: str = Form(...)
+    questions_json: str = Form(...),
+    due_date: Optional[str] = Form(None),
+    answer_key_file: Optional[UploadFile] = File(None)
 ):
     teacher = get_current_teacher(request)
     if not teacher:
@@ -185,12 +491,27 @@ async def assignment_new_submit(
     except Exception as e:
         return RedirectResponse(url=f"/assignments/new?msg=Invalid+questions+data:+{str(e)}&type=error", status_code=303)
 
+    # Save optional answer key file
+    answer_key_path = None
+    if answer_key_file and answer_key_file.filename:
+        ak_bytes = await answer_key_file.read()
+        if ak_bytes:
+            ext = Path(answer_key_file.filename).suffix.lower()
+            unique_ak = f"answerkey_{uuid.uuid4().hex[:8]}{ext}"
+            ak_dest = UPLOAD_DIR / unique_ak
+            with open(ak_dest, "wb") as f:
+                f.write(ak_bytes)
+            answer_key_path = str(ak_dest)
+
+    code = generate_assignment_code()
+    clean_due = due_date.strip() if due_date and due_date.strip() else None
+
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO assignments (teacher_id, title, subject, total_marks, strictness)
-            VALUES (?, ?, ?, ?, ?)
-        """, (teacher["id"], title.strip(), subject.strip(), total_marks, strictness))
+            INSERT INTO assignments (teacher_id, title, subject, total_marks, strictness, code, due_date, answer_key_file, is_published)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+        """, (teacher["id"], title.strip(), subject.strip(), total_marks, strictness, code, clean_due, answer_key_path))
         assignment_id = cursor.lastrowid
         
         for q in questions:
@@ -206,7 +527,7 @@ async def assignment_new_submit(
                 q.get("rubric_notes", "").strip()
             ))
 
-    return RedirectResponse(url=f"/assignments/{assignment_id}?msg=Assignment+created+successfully!&type=success", status_code=303)
+    return RedirectResponse(url=f"/assignments/{assignment_id}?msg=Assignment+created+successfully!+Student+Join+Code:+{code}&type=success", status_code=303)
 
 @app.get("/assignments/{assignment_id}", response_class=HTMLResponse)
 async def assignment_detail_page(request: Request, assignment_id: int):
@@ -234,6 +555,29 @@ async def assignment_detail_page(request: Request, assignment_id: int):
         questions=questions,
         submissions=submissions
     )
+
+@app.post("/assignments/{assignment_id}/publish")
+async def toggle_publish_assignment(request: Request, assignment_id: int):
+    """
+    Teacher toggle to publish/unpublish graded results to students.
+    """
+    teacher = get_current_teacher(request)
+    if not teacher:
+        return RedirectResponse(url="/auth/login", status_code=303)
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT is_published FROM assignments WHERE id = ? AND teacher_id = ?", (assignment_id, teacher["id"]))
+        row = cursor.fetchone()
+        if not row:
+            return RedirectResponse(url="/dashboard?msg=Assignment+not+found&type=error", status_code=303)
+
+        new_state = 0 if row["is_published"] == 1 else 1
+        cursor.execute("UPDATE assignments SET is_published = ? WHERE id = ?", (new_state, assignment_id))
+        cursor.execute("UPDATE submissions SET is_published = ? WHERE assignment_id = ?", (new_state, assignment_id))
+
+    status_msg = "Results+published+to+students!" if new_state == 1 else "Results+unpublished.+Students+cannot+see+grades."
+    return RedirectResponse(url=f"/assignments/{assignment_id}?msg={status_msg}&type=success", status_code=303)
 
 
 # ==========================================
@@ -523,9 +867,9 @@ async def run_ai_grade_submission(request: Request, submission_id: int):
 
             cursor.execute("""
                 UPDATE submissions
-                SET total_score = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+                SET total_score = ?, ai_score = ?, final_score = ?, status = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
-            """, (round(total_awarded, 1), final_status, submission_id))
+            """, (round(total_awarded, 1), round(total_awarded, 1), round(total_awarded, 1), final_status, submission_id))
 
         return RedirectResponse(
             url=f"/submissions/{submission_id}/review?msg=AI+Grading+complete!+Status:+{final_status}&type=success",
@@ -588,9 +932,9 @@ async def update_submission_review(
 
         cursor.execute("""
             UPDATE submissions
-            SET total_score = ?, status = ?, teacher_notes = ?, updated_at = CURRENT_TIMESTAMP
+            SET total_score = ?, final_score = ?, status = ?, teacher_notes = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-        """, (round(total_score, 1), new_status, teacher_notes.strip(), submission_id))
+        """, (round(total_score, 1), round(total_score, 1), new_status, teacher_notes.strip() if teacher_notes else "", submission_id))
 
     return RedirectResponse(
         url=f"/submissions/{submission_id}/review?msg=Review+saved+and+grade+{new_status.lower()}!&type=success",
@@ -702,22 +1046,27 @@ async def export_csv(request: Request, assignment_id: int):
 
 @app.get("/files/{submission_id}")
 async def serve_file(request: Request, submission_id: int):
-    teacher = get_current_teacher(request)
-    if not teacher:
+    user = get_current_user(request)
+    if not user:
         raise HTTPException(status_code=401, detail="Authentication required")
 
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT s.file_path, s.original_filename, s.file_type, a.teacher_id
+            SELECT s.file_path, s.original_filename, s.file_type, s.student_id, a.teacher_id
             FROM submissions s
             JOIN assignments a ON s.assignment_id = a.id
             WHERE s.id = ?
         """, (submission_id,))
         sub = cursor.fetchone()
 
-    if not sub or sub["teacher_id"] != teacher["id"]:
+    if not sub:
         raise HTTPException(status_code=404, detail="File not found")
+
+    if user["role"] == "teacher" and sub["teacher_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    if user["role"] == "student" and sub["student_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Unauthorized")
 
     file_path = Path(sub["file_path"])
     if not file_path.exists():

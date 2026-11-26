@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+
+{% block title %}{{ assignment.title }} - Student Portal{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6">
+
+  <!-- Breadcrumbs & Header -->
+  <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div>
+      <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+        <a href="/student/dashboard" class="hover:text-teal-600">My Assignments</a>
+        <span>/</span>
+        <span class="text-slate-700 font-medium">{{ assignment.subject }}</span>
+      </div>
+      <h1 class="text-2xl font-bold text-slate-900">{{ assignment.title }}</h1>
+      <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-2">
+        <span class="px-2 py-0.5 rounded bg-teal-50 border border-teal-100 text-teal-800 font-semibold">{{ assignment.subject }}</span>
+        <span>&bull;</span>
+        <span>Teacher: <strong>{{ teacher.name }}</strong></span>
+        <span>&bull;</span>
+        <span>Total Marks: <strong>{{ assignment.total_marks }}</strong></span>
+        <span>&bull;</span>
+        <span class="font-mono bg-slate-100 px-2 py-0.5 rounded border">Code: {{ assignment.code }}</span>
+      </div>
+    </div>
+
+    <!-- Due Date Badge -->
+    <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-right w-full md:w-auto">
+      <div class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Due Date</div>
+      <div class="text-sm font-bold text-slate-800">
+        {{ assignment.due_date or 'No deadline' }}
+      </div>
+      {% if is_past_due %}
+      <span class="text-[10px] text-rose-600 font-semibold flex items-center justify-end space-x-1 mt-0.5">
+        <i data-lucide="alert-circle" class="w-3 h-3"></i>
+        <span>Submissions Closed</span>
+      </span>
+      {% else %}
+      <span class="text-[10px] text-emerald-600 font-semibold flex items-center justify-end space-x-1 mt-0.5">
+        <i data-lucide="check-circle" class="w-3 h-3"></i>
+        <span>Submissions Open</span>
+      </span>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- CASE 1: RESULTS PUBLISHED -->
+  {% if submission and assignment.is_published %}
+  <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+    <div class="flex justify-between items-center border-b border-slate-100 pb-4">
+      <div>
+        <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+          Results Published
+        </span>
+        <h2 class="text-xl font-bold text-slate-900 mt-2">Your Graded Result</h2>
+        <p class="text-xs text-slate-500">Evaluated by AI and reviewed by your teacher.</p>
+      </div>
+      <div class="bg-teal-50 border border-teal-200 rounded-xl p-4 text-center">
+        <div class="text-[10px] uppercase font-bold text-teal-800 tracking-wider">Total Marks</div>
+        <div class="text-2xl font-black text-teal-900">
+          {{ submission.total_score }} <span class="text-sm font-normal text-teal-600">/ {{ assignment.total_marks }}</span>
+        </div>
+        <div class="text-xs font-semibold text-teal-700 mt-0.5">
+          {% if assignment.total_marks > 0 %}{{ ((submission.total_score / assignment.total_marks) * 100)|round(1) }}%{% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Question-by-Question Result Breakdown -->
+    <div class="space-y-4">
+      <h3 class="text-sm font-bold text-slate-800">Question Breakdown</h3>
+      {% for a in answers %}
+      <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+        <div class="flex justify-between items-start">
+          <div class="flex items-center space-x-2">
+            <span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-xs">Q{{ a.question_number }}</span>
+            <span class="text-sm font-bold text-slate-900">{{ a.question_text }}</span>
+          </div>
+          <div class="text-sm font-bold text-teal-800">
+            {{ a.marks_awarded }} <span class="text-xs text-slate-400 font-normal">/ {{ a.max_marks }}</span>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Your Answer</label>
+          <div class="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200 leading-relaxed">{{ a.student_answer or '[No answer provided]' }}</div>
+        </div>
+
+        {% if a.feedback %}
+        <div class="text-xs bg-teal-50/80 p-2.5 rounded-lg border border-teal-200 text-teal-900">
+          <strong class="font-semibold block mb-0.5 text-teal-800 flex items-center space-x-1">
+            <i data-lucide="message-square" class="w-3.5 h-3.5 text-teal-600"></i>
+            <span>Teacher / AI Feedback</span>
+          </strong>
+          <span>{{ a.feedback }}</span>
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if submission.teacher_notes %}
+    <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+      <strong class="font-bold text-slate-700 block mb-1">Teacher General Comments:</strong>
+      <p class="text-slate-600">{{ submission.teacher_notes }}</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- CASE 2: SUBMITTED BUT RESULTS UNDER REVIEW -->
+  {% elif submission %}
+  <div class="bg-white border border-slate-200 rounded-2xl p-8 shadow-sm text-center space-y-4">
+    <div class="w-16 h-16 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
+      {% if submission.status == 'Grading' %}
+      <div class="loader-spinner !w-8 !h-8 !border-amber-600 !border-t-transparent"></div>
+      {% else %}
+      <i data-lucide="clock" class="w-8 h-8"></i>
+      {% endif %}
+    </div>
+
+    <div>
+      <h2 class="text-xl font-bold text-slate-900">
+        {% if submission.status == 'Grading' %}
+          Your Submission is Being Graded...
+        {% else %}
+          Answer Paper Submitted & Under Review
+        {% endif %}
+      </h2>
+      <p class="text-sm text-slate-500 max-w-md mx-auto mt-1">
+        {% if submission.status == 'Grading' %}
+          Gemini AI is currently reading your paper and evaluating your answers in the background. Please refresh in a few moments.
+        {% else %}
+          Your answer paper was received on <strong class="text-slate-700">{{ submission.created_at }}</strong>. Your submission is waiting for teacher review and will be published soon.
+        {% endif %}
+      </p>
+    </div>
+
+    <div class="inline-flex items-center space-x-2 text-xs text-slate-500 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200">
+      <i data-lucide="file-check" class="w-4 h-4 text-teal-600"></i>
+      <span>File: <strong>{{ submission.original_filename }}</strong></span>
+      <span>&bull;</span>
+      <a href="/files/{{ submission.id }}" target="_blank" class="text-teal-600 hover:text-teal-800 font-semibold">View Uploaded File</a>
+    </div>
+
+    {% if not is_past_due %}
+    <div class="pt-4 border-t border-slate-100">
+      <p class="text-xs text-slate-500 mb-3">Made a mistake? You can upload a new submission before the due date. The latest upload will replace your previous one.</p>
+      <button onclick="document.getElementById('resubmit-section').classList.toggle('hidden')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition">
+        Resubmit Answer Paper
+      </button>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- CASE 3: UPLOAD FORM (First-time or Resubmission) -->
+  {% endif %}
+
+  <div id="resubmit-section" class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6 {% if submission and not is_past_due %}hidden{% endif %}">
+    
+    <!-- Questions List (Never shows model answers or rubrics) -->
+    <div>
+      <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2 mb-3">
+        <i data-lucide="help-circle" class="w-5 h-5 text-teal-600"></i>
+        <span>Assignment Questions</span>
+      </h2>
+      <div class="space-y-3">
+        {% for q in questions %}
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-start gap-3">
+          <div class="space-y-1">
+            <span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-xs">Question {{ q.question_number }}</span>
+            <p class="text-sm font-medium text-slate-800 mt-1">{{ q.question_text }}</p>
+          </div>
+          <span class="text-xs font-bold text-slate-500 flex-shrink-0">{{ q.max_marks }} marks</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Upload Answer Paper -->
+    {% if not is_past_due %}
+    <form id="student-upload-form" action="/student/assignments/{{ assignment.id }}/submit" method="POST" enctype="multipart/form-data" class="space-y-5 pt-4 border-t border-slate-100">
+      <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+        <i data-lucide="upload" class="w-5 h-5 text-teal-600"></i>
+        <span>Upload Your Answer Paper</span>
+      </h2>
+
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Student Roll / ID Number *</label>
+        <input type="text" name="student_roll" required placeholder="e.g. BIO-101" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm font-mono">
+      </div>
+
+      <!-- Drag & Drop Zone -->
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2">
+          Answer Files (PDF, DOCX, or multiple photos of handwriting) *
+        </label>
+        <div id="drop-zone" class="border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/30 hover:bg-teal-50/60 rounded-2xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center">
+          <input type="file" id="files-input" name="files" multiple accept=".pdf,.docx,.jpg,.jpeg,.png" required class="hidden">
+          
+          <div class="w-14 h-14 bg-teal-100 text-teal-700 rounded-2xl flex items-center justify-center mb-3">
+            <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+          </div>
+
+          <p class="text-sm font-bold text-slate-800">
+            <span class="text-teal-700 underline">Click to choose files</span> or drag & drop here
+          </p>
+          <p class="text-xs text-slate-500 mt-1">Upload PDF, DOCX, or take multiple photos of your handwritten answer sheets (JPG, PNG)</p>
+
+          <div id="selected-files-list" class="hidden mt-4 space-y-1.5 w-full max-w-sm"></div>
+        </div>
+      </div>
+
+      <!-- Real-time Image Quality Warnings -->
+      <div id="image-quality-warnings"></div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-100">
+        <a href="/student/dashboard" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold transition">
+          Cancel
+        </a>
+        <button type="submit" id="submit-btn" class="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition flex items-center space-x-2">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>Submit Answer Paper</span>
+        </button>
+      </div>
+    </form>
+    {% else %}
+    <div class="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-center space-x-2">
+      <i data-lucide="alert-circle" class="w-5 h-5 flex-shrink-0"></i>
+      <span>The due date for this assignment has passed. No further submissions or resubmissions are allowed.</span>
+    </div>
+    {% endif %}
+
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('files-input');
+  const filesList = document.getElementById('selected-files-list');
+  const warningsContainer = document.getElementById('image-quality-warnings');
+  const uploadForm = document.getElementById('student-upload-form');
+  const submitBtn = document.getElementById('submit-btn');
+
+  if (dropZone && fileInput) {
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    ['dragenter', 'dragover'].forEach(e => {
+      dropZone.addEventListener(e, (ev) => {
+        ev.preventDefault();
+        dropZone.classList.add('border-teal-500', 'bg-teal-100/50');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(e => {
+      dropZone.addEventListener(e, (ev) => {
+        ev.preventDefault();
+        dropZone.classList.remove('border-teal-500', 'bg-teal-100/50');
+      });
+    });
+
+    dropZone.addEventListener('drop', (ev) => {
+      if (ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
+        fileInput.files = ev.dataTransfer.files;
+        handleFilesSelected(ev.dataTransfer.files);
+      }
+    });
+
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files && fileInput.files.length > 0) {
+        handleFilesSelected(fileInput.files);
+      }
+    });
+  }
+
+  function handleFilesSelected(files) {
+    filesList.innerHTML = '';
+    filesList.classList.remove('hidden');
+    if (warningsContainer) warningsContainer.innerHTML = '';
+
+    Array.from(files).forEach((file, idx) => {
+      const badge = document.createElement('div');
+      badge.className = 'px-3 py-1.5 bg-white border border-teal-200 rounded-lg text-xs flex justify-between items-center text-teal-900 shadow-sm';
+      badge.innerHTML = `
+        <span class="truncate max-w-[200px] font-medium">${file.name}</span>
+        <span class="text-slate-400 font-mono">${(file.size / (1024 * 1024)).toFixed(2)} MB</span>
+      `;
+      filesList.appendChild(badge);
+
+      // Run image brightness/blur check on images
+      if (file.type.startsWith('image/')) {
+        analyzeImageFile(file, 'image-quality-warnings');
+      }
+    });
+  }
+
+  if (uploadForm) {
+    uploadForm.addEventListener('submit', () => {
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = `
+          <div class="loader-spinner !w-4 !h-4 !border-white !border-t-transparent inline-block mr-2"></div>
+          <span>Uploading & Starting AI Grading...</span>
+        `;
+      }
+    });
+  }
+</script>
+{% endblock %}

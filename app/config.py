@@ -22,4 +22,4 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # Constraints
 MAX_FILE_SIZE_MB = 15
-ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".docx"}
+ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".docx", ".txt"}

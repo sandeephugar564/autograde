@@ -1,9 +1,9 @@
 import os
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
-import pypdf
+from PIL import Image, ImageDraw
 from app.config import UPLOAD_DIR
-from app.database import get_db
+from app.database import get_db, generate_assignment_code
+from app.auth import hash_password
 
 def create_sample_files():
     """Generates sample files for Alice and Bob in the uploads folder."""
@@ -16,11 +16,9 @@ def create_sample_files():
         img = Image.new("RGB", (800, 1050), color="#FDFDFD")
         draw = ImageDraw.Draw(img)
         
-        # Header
         draw.rectangle([(0, 0), (800, 70)], fill="#0D9488")
         draw.text((30, 25), "STUDENT SUBMISSION - Alice Johnson (Roll: BIO-101)", fill="#FFFFFF")
         
-        # Content
         y = 100
         lines = [
             ("Assignment: Biology Quiz - Photosynthesis & Plant Cells", True),
@@ -55,7 +53,6 @@ def create_sample_files():
         img = Image.new("RGB", (800, 1050), color="#F8FAFC")
         draw = ImageDraw.Draw(img)
         
-        # Header
         draw.rectangle([(0, 0), (800, 70)], fill="#334155")
         draw.text((30, 25), "STUDENT SUBMISSION - Bob Smith (Roll: BIO-102)", fill="#FFFFFF")
         
@@ -87,28 +84,64 @@ def create_sample_files():
 
 def seed_sample_data(teacher_id: int) -> int:
     """
-    Seeds 1 sample assignment and 2 graded student papers for the specified teacher.
-    Returns the assignment_id.
+    Seeds 1 sample assignment and 2 graded student papers.
+    Also creates sample student accounts for Alice and Bob so they can be logged in directly.
     """
     alice_path, bob_path = create_sample_files()
     
     with get_db() as conn:
         cursor = conn.cursor()
+
+        # 1. Ensure Sample Students Exist in users table
+        student_pw = hash_password("student123")
+        cursor.execute("SELECT id FROM users WHERE email = 'alice@school.edu'")
+        row = cursor.fetchone()
+        if not row:
+            cursor.execute("""
+                INSERT INTO users (name, email, password_hash, role)
+                VALUES ('Alice Johnson', 'alice@school.edu', ?, 'student')
+            """, (student_pw,))
+            alice_user_id = cursor.lastrowid
+        else:
+            alice_user_id = row["id"]
+
+        cursor.execute("SELECT id FROM users WHERE email = 'bob@school.edu'")
+        row = cursor.fetchone()
+        if not row:
+            cursor.execute("""
+                INSERT INTO users (name, email, password_hash, role)
+                VALUES ('Bob Smith', 'bob@school.edu', ?, 'student')
+            """, (student_pw,))
+            bob_user_id = cursor.lastrowid
+        else:
+            bob_user_id = row["id"]
         
-        # 1. Create Assignment
+        # 2. Create Assignment with Join Code
+        sample_code = "BIO101"
+        cursor.execute("SELECT id FROM assignments WHERE code = ?", (sample_code,))
+        if cursor.fetchone():
+            sample_code = generate_assignment_code()
+
         cursor.execute("""
-            INSERT INTO assignments (teacher_id, title, subject, total_marks, strictness)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO assignments (teacher_id, title, subject, total_marks, strictness, code, due_date, is_published)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             teacher_id,
             "Biology Quiz: Photosynthesis & Plant Cells",
             "Life Sciences",
             20.0,
-            "balanced"
+            "balanced",
+            sample_code,
+            "2026-12-31T23:59",
+            1
         ))
         assignment_id = cursor.lastrowid
+
+        # 3. Enroll students
+        cursor.execute("INSERT OR IGNORE INTO enrollments (student_id, assignment_id) VALUES (?, ?)", (alice_user_id, assignment_id))
+        cursor.execute("INSERT OR IGNORE INTO enrollments (student_id, assignment_id) VALUES (?, ?)", (bob_user_id, assignment_id))
         
-        # 2. Add Questions
+        # 4. Add Questions
         questions_data = [
             (
                 1,
@@ -141,23 +174,28 @@ def seed_sample_data(teacher_id: int) -> int:
             """, (assignment_id, q_num, q_text, max_m, model_ans, rubric))
             question_ids.append((cursor.lastrowid, q_num, max_m))
             
-        # 3. Create Submission 1: Alice Johnson (Score: 19.0 / 20.0 - Approved)
+        # 5. Create Submission 1: Alice Johnson (Score: 19.0 / 20.0 - Approved, Published)
         cursor.execute("""
             INSERT INTO submissions (
-                assignment_id, student_name, student_roll, file_path, file_type, original_filename,
-                extracted_raw_text, status, total_score, teacher_notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                assignment_id, student_id, student_name, student_roll, file_path, file_paths, file_type, original_filename,
+                extracted_raw_text, status, ai_score, final_score, total_score, teacher_notes, is_published
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             assignment_id,
+            alice_user_id,
             "Alice Johnson",
             "BIO-101",
             alice_path,
+            f'["{alice_path}"]',
             "image/png",
             "sample_alice_johnson.png",
             "Question 1: Photosynthesis is the biochemical process where plants convert light energy into chemical energy in the form of glucose...\nQuestion 2: Chloroplasts possess a double membrane envelope enclosing stroma...\nQuestion 3: Stomata are microscopic pores guarded by specialized guard cells...",
             "Approved",
             19.0,
-            "Excellent understanding of plant cell physiology and clear terminology."
+            19.0,
+            19.0,
+            "Excellent understanding of plant cell physiology and clear terminology.",
+            1
         ))
         alice_sub_id = cursor.lastrowid
         
@@ -200,23 +238,28 @@ def seed_sample_data(teacher_id: int) -> int:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (alice_sub_id, q_id, s_ans, marks, max_m, stat, reason, miss, feed, conf, rev))
             
-        # 4. Create Submission 2: Bob Smith (Score: 11.0 / 20.0 - Needs Review)
+        # 6. Create Submission 2: Bob Smith (Score: 11.0 / 20.0 - Needs Review, Published)
         cursor.execute("""
             INSERT INTO submissions (
-                assignment_id, student_name, student_roll, file_path, file_type, original_filename,
-                extracted_raw_text, status, total_score, teacher_notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                assignment_id, student_id, student_name, student_roll, file_path, file_paths, file_type, original_filename,
+                extracted_raw_text, status, ai_score, final_score, total_score, teacher_notes, is_published
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             assignment_id,
+            bob_user_id,
             "Bob Smith",
             "BIO-102",
             bob_path,
+            f'["{bob_path}"]',
             "image/png",
             "sample_bob_smith.png",
             "Q1. Photosynthesis is how plants make their food using sunlight...\nQ2. Chloroplasts are green circular organelles...\nQ3. Stomata are little holes in the leaf surface...",
             "Needs Review",
             11.0,
-            "Handwritten answers are partially informal; requires teacher review for partial credit."
+            11.0,
+            11.0,
+            "Handwritten answers are partially informal; requires teacher review for partial credit.",
+            1
         ))
         bob_sub_id = cursor.lastrowid
         

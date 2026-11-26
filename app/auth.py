@@ -2,7 +2,7 @@ import hashlib
 import os
 import secrets
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
-from fastapi import Request, HTTPException, status
+from fastapi import Request
 from app.config import SECRET_KEY
 from app.database import get_db
 
@@ -21,25 +21,41 @@ def verify_password(password: str, stored_hash: str) -> bool:
     except Exception:
         return False
 
-def create_session_token(teacher_id: int) -> str:
-    return serializer.dumps({"teacher_id": teacher_id})
+def create_session_token(user_id: int, role: str = "teacher") -> str:
+    return serializer.dumps({"user_id": user_id, "role": role})
 
-def decode_session_token(token: str, max_age: int = 86400 * 7) -> int | None:
+def decode_session_token(token: str, max_age: int = 86400 * 7) -> dict | None:
     try:
         data = serializer.loads(token, max_age=max_age)
-        return data.get("teacher_id")
+        # Backwards compatibility with older tokens that stored "teacher_id"
+        if "teacher_id" in data and "user_id" not in data:
+            data["user_id"] = data["teacher_id"]
+            data["role"] = "teacher"
+        return data
     except (BadSignature, SignatureExpired, Exception):
         return None
 
-def get_current_teacher(request: Request):
+def get_current_user(request: Request):
     token = request.cookies.get("session")
     if not token:
         return None
-    teacher_id = decode_session_token(token)
-    if not teacher_id:
+    session_data = decode_session_token(token)
+    if not session_data or not session_data.get("user_id"):
         return None
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, name, email, created_at FROM teachers WHERE id = ?", (teacher_id,))
-        teacher = cursor.fetchone()
-        return teacher
+        cursor.execute("SELECT id, name, email, role, created_at FROM users WHERE id = ?", (session_data["user_id"],))
+        user = cursor.fetchone()
+        return user
+
+def get_current_teacher(request: Request):
+    user = get_current_user(request)
+    if user and user["role"] == "teacher":
+        return user
+    return None
+
+def get_current_student(request: Request):
+    user = get_current_user(request)
+    if user and user["role"] == "student":
+        return user
+    return None

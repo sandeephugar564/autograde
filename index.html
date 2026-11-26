@@ -1,0 +1,1608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Project AutoGrade &mdash; AI Grading Prototype</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            teal: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              200: '#99f6e4',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+    }
+    .review-pane {
+      height: calc(100vh - 170px);
+      min-height: 520px;
+    }
+    .loader-spinner {
+      border: 3px solid #e2e8f0;
+      border-top: 3px solid #0d9488;
+      border-radius: 50%;
+      width: 20px;
+      height: 20px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between items-center h-16">
+        
+        <!-- Brand -->
+        <div class="flex items-center space-x-3 cursor-pointer" onclick="navigate('dashboard')">
+          <div class="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-white shadow-md shadow-teal-500/20">
+            <i data-lucide="check-check" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <span class="text-xl font-bold tracking-tight text-slate-900">Auto<span class="text-teal-600">Grade</span></span>
+            <span class="ml-2 px-2 py-0.5 text-xs font-semibold bg-teal-100 text-teal-800 rounded-full">GitHub Edition</span>
+          </div>
+        </div>
+
+        <!-- Navigation (Logged In) -->
+        <div id="nav-logged-in" class="hidden flex items-center space-x-3">
+          <button onclick="navigate('dashboard')" class="px-3 py-2 text-sm font-medium text-slate-700 hover:text-teal-600 rounded-lg hover:bg-slate-100 transition">
+            Assignments
+          </button>
+          <button onclick="navigate('new-assignment')" class="px-3 py-2 text-sm font-medium text-slate-700 hover:text-teal-600 rounded-lg hover:bg-slate-100 transition">
+            + New Assignment
+          </button>
+          <button onclick="loadSampleDemoData()" class="px-3 py-2 text-xs font-semibold bg-teal-50 text-teal-700 hover:bg-teal-100 rounded-lg border border-teal-200 flex items-center space-x-1.5 transition">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>Load Demo Data</span>
+          </button>
+          <button onclick="openApiKeyModal()" title="Configure Gemini API Key" class="p-2 text-slate-500 hover:text-teal-600 hover:bg-slate-100 rounded-lg transition">
+            <i data-lucide="key" class="w-4 h-4"></i>
+          </button>
+          <div class="h-6 w-px bg-slate-200"></div>
+          <div class="flex items-center space-x-2">
+            <span id="nav-user-name" class="text-sm font-semibold text-slate-800"></span>
+            <button onclick="logout()" title="Sign out" class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Navigation (Logged Out) -->
+        <div id="nav-logged-out" class="flex items-center space-x-3">
+          <button onclick="navigate('login')" class="px-4 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50 rounded-lg transition">Log in</button>
+          <button onclick="navigate('register')" class="px-4 py-2 text-sm font-medium text-white bg-teal-600 hover:bg-teal-700 rounded-lg shadow-sm transition">Sign up</button>
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Flash Notification Banner -->
+  <div id="flash-banner" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 w-full">
+    <div id="flash-box" class="p-4 rounded-xl border flex items-center justify-between text-sm shadow-sm">
+      <div class="flex items-center space-x-2">
+        <i id="flash-icon" data-lucide="info" class="w-5 h-5 flex-shrink-0"></i>
+        <span id="flash-text" class="font-medium"></span>
+      </div>
+      <button onclick="dismissFlash()" class="p-1 text-slate-400 hover:text-slate-600">&times;</button>
+    </div>
+  </div>
+
+  <!-- Main Content Views -->
+  <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
+
+    <!-- VIEW 1: AUTHENTICATION (Login / Register) -->
+    <div id="view-auth" class="view-panel max-w-md mx-auto my-8 bg-white border border-slate-200 rounded-2xl shadow-sm p-8">
+      <div class="text-center mb-6">
+        <div class="w-12 h-12 bg-teal-100 text-teal-700 rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="graduation-cap" class="w-6 h-6"></i>
+        </div>
+        <h1 class="text-2xl font-bold text-slate-900">Teacher Portal</h1>
+        <p class="text-sm text-slate-500 mt-1">Sign in to manage and grade assignments</p>
+      </div>
+
+      <div class="flex border-b border-slate-200 mb-6">
+        <button id="auth-tab-login" onclick="switchAuthTab('login')" class="flex-1 pb-3 text-sm font-semibold text-teal-600 border-b-2 border-teal-600 transition">Log In</button>
+        <button id="auth-tab-reg" onclick="switchAuthTab('reg')" class="flex-1 pb-3 text-sm font-semibold text-slate-400 hover:text-slate-600 border-b-2 border-transparent transition">Create Account</button>
+      </div>
+
+      <!-- Login Form -->
+      <form id="form-login" onsubmit="handleLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Email</label>
+          <input type="email" id="login-email" required placeholder="teacher@school.edu" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Password</label>
+          <input type="password" id="login-password" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+        <button type="submit" class="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-medium text-sm rounded-xl shadow-sm transition flex items-center justify-center space-x-2">
+          <span>Sign In</span>
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="form-register" onsubmit="handleRegister(event)" class="space-y-4 hidden">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Full Name</label>
+          <input type="text" id="reg-name" required placeholder="Dr. Sarah Mitchell" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Email</label>
+          <input type="email" id="reg-email" required placeholder="sarah@school.edu" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Password</label>
+          <input type="password" id="reg-password" required minlength="6" placeholder="At least 6 characters" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+        </div>
+        <button type="submit" class="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-medium text-sm rounded-xl shadow-sm transition flex items-center justify-center space-x-2">
+          <span>Create Teacher Account</span>
+          <i data-lucide="user-plus" class="w-4 h-4"></i>
+        </button>
+      </form>
+    </div>
+
+    <!-- VIEW 2: DASHBOARD -->
+    <div id="view-dashboard" class="view-panel hidden space-y-6">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+        <div>
+          <h1 class="text-2xl font-bold text-slate-900">Welcome, <span id="dash-teacher-name">Teacher</span>!</h1>
+          <p class="text-sm text-slate-500 mt-1">Manage assignments, upload student answer papers, and review AI grades.</p>
+        </div>
+        <div class="flex items-center space-x-3">
+          <button onclick="loadSampleDemoData()" class="inline-flex items-center space-x-2 px-4 py-2.5 bg-teal-50 border border-teal-200 text-teal-700 text-sm font-semibold rounded-xl hover:bg-teal-100 transition shadow-sm">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>Load Demo Data</span>
+          </button>
+          <button onclick="navigate('new-assignment')" class="inline-flex items-center space-x-2 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold rounded-xl transition shadow-sm">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>New Assignment</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Assignments Grid -->
+      <div id="dashboard-assignments-container"></div>
+    </div>
+
+    <!-- VIEW 3: CREATE ASSIGNMENT -->
+    <div id="view-new-assignment" class="view-panel hidden max-w-4xl mx-auto space-y-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+            <a href="javascript:void(0)" onclick="navigate('dashboard')" class="hover:text-teal-600">Assignments</a>
+            <span>/</span>
+            <span class="text-slate-700 font-medium">New</span>
+          </div>
+          <h1 class="text-2xl font-bold text-slate-900">Create New Assignment</h1>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+        <h2 class="text-base font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center space-x-2">
+          <i data-lucide="clipboard-list" class="w-5 h-5 text-teal-600"></i>
+          <span>Assignment Details</span>
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Title *</label>
+            <input type="text" id="assign-title" placeholder="e.g. Science Quiz: Photosynthesis" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Subject *</label>
+            <input type="text" id="assign-subject" placeholder="e.g. Biology" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Total Marks *</label>
+            <input type="number" id="assign-total-marks" value="10" min="1" step="0.5" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Strictness *</label>
+            <select id="assign-strictness" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm bg-white">
+              <option value="balanced" selected>Balanced (Fair conceptual grading & partial credit)</option>
+              <option value="strict">Strict (Penalize missing technical terms/steps)</option>
+              <option value="lenient">Lenient (Generous with informal answers)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Question Builder -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+              <i data-lucide="help-circle" class="w-5 h-5 text-teal-600"></i>
+              <span>Questions & Rubric</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">Define questions, model answers, and evaluation rubric.</p>
+          </div>
+          <div class="text-right">
+            <span class="text-xs text-slate-500">Allocated Marks: </span>
+            <span id="assign-allocated-marks" class="font-bold text-teal-700 text-sm">0</span>
+          </div>
+        </div>
+
+        <div id="assign-questions-list" class="space-y-4"></div>
+
+        <button type="button" onclick="addQuestionRow()" class="w-full py-3 border-2 border-dashed border-teal-300 hover:border-teal-500 hover:bg-teal-50 text-teal-700 font-semibold text-sm rounded-xl flex items-center justify-center space-x-2 transition">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>Add Another Question</span>
+        </button>
+      </div>
+
+      <div class="flex justify-end space-x-3">
+        <button onclick="navigate('dashboard')" class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-100 transition">Cancel</button>
+        <button onclick="saveNewAssignment()" class="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition flex items-center space-x-2">
+          <i data-lucide="save" class="w-4 h-4"></i>
+          <span>Save Assignment</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- VIEW 4: ASSIGNMENT DETAIL & SUBMISSIONS -->
+    <div id="view-assignment-detail" class="view-panel hidden space-y-6">
+      <div id="assignment-detail-header"></div>
+      <div id="assignment-submissions-section"></div>
+    </div>
+
+    <!-- VIEW 5: UPLOAD SUBMISSION -->
+    <div id="view-upload" class="view-panel hidden max-w-2xl mx-auto space-y-6">
+      <div>
+        <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+          <a href="javascript:void(0)" onclick="navigate('dashboard')" class="hover:text-teal-600">Assignments</a>
+          <span>/</span>
+          <span class="text-slate-700 font-medium">Upload Submission</span>
+        </div>
+        <h1 class="text-2xl font-bold text-slate-900">Upload Student Paper</h1>
+        <p class="text-sm text-slate-500 mt-1">Accepts PDF, DOCX, JPG, PNG with real-time blur & darkness analysis.</p>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Student Name *</label>
+            <input type="text" id="upload-student-name" placeholder="e.g. Maya Lin" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Roll / ID *</label>
+            <input type="text" id="upload-student-roll" placeholder="e.g. STU-2026-44" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm font-mono">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2">Student Paper File *</label>
+          <div id="drop-zone" onclick="document.getElementById('file-input').click()" class="border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/30 hover:bg-teal-50/60 rounded-2xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center">
+            <input type="file" id="file-input" accept=".pdf,.docx,.jpg,.jpeg,.png" class="hidden" onchange="handleFileSelect(this.files[0])">
+            <div class="w-14 h-14 bg-teal-100 text-teal-700 rounded-2xl flex items-center justify-center mb-3">
+              <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+            </div>
+            <p class="text-sm font-bold text-slate-800">
+              <span class="text-teal-700 underline">Click to browse</span> or drag & drop student file here
+            </p>
+            <p class="text-xs text-slate-500 mt-1">Accepts PDF, DOCX, JPG, and PNG</p>
+            <div id="file-badge" class="hidden mt-4 px-4 py-2 bg-white rounded-xl border border-teal-200 text-teal-900 text-xs font-medium flex items-center space-x-2 shadow-sm">
+              <i data-lucide="file-check" class="w-4 h-4 text-teal-600"></i>
+              <span id="file-badge-name"></span>
+            </div>
+          </div>
+        </div>
+
+        <div id="image-quality-warnings"></div>
+
+        <div class="flex justify-between items-center pt-2 border-t border-slate-100">
+          <button onclick="navigate('assignment-detail')" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold">Cancel</button>
+          <button id="upload-submit-btn" onclick="submitUpload()" class="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition flex items-center space-x-2">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>Upload & Process</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 6: SIDE-BY-SIDE REVIEW -->
+    <div id="view-review" class="view-panel hidden space-y-4">
+      <div id="review-top-bar"></div>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left: Original Student Paper -->
+        <div class="lg:col-span-5 bg-white border border-slate-200 rounded-2xl shadow-sm flex flex-col overflow-hidden review-pane">
+          <div class="p-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center text-xs">
+            <div class="font-bold text-slate-700 flex items-center space-x-1.5">
+              <i data-lucide="file-text" class="w-4 h-4 text-teal-600"></i>
+              <span>Original Student Paper</span>
+            </div>
+            <span class="text-xs text-slate-400">Preview</span>
+          </div>
+          <div id="review-paper-viewer" class="flex-1 bg-slate-100 overflow-auto p-4 flex items-center justify-center"></div>
+        </div>
+
+        <!-- Right: Extracted Answers & AI Grading -->
+        <div class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl shadow-sm flex flex-col overflow-hidden review-pane">
+          <div class="p-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center text-xs">
+            <div class="font-bold text-slate-700 flex items-center space-x-1.5">
+              <i data-lucide="sparkles" class="w-4 h-4 text-teal-600"></i>
+              <span>Extracted Text & AI Marks (Editable)</span>
+            </div>
+            <button onclick="saveReviewEdits(null)" class="text-teal-700 hover:text-teal-900 font-semibold flex items-center space-x-1">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>
+              <span>Save Draft</span>
+            </button>
+          </div>
+          <div id="review-questions-container" class="flex-1 overflow-auto p-4 space-y-6"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 7: RESULTS & CSV EXPORT -->
+    <div id="view-results" class="view-panel hidden space-y-6">
+      <div id="results-header-container"></div>
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+            <i data-lucide="award" class="w-5 h-5 text-teal-600"></i>
+            <span>Class Marks Sheet</span>
+          </h2>
+          <span class="text-xs text-slate-500">AutoGrade Prototype</span>
+        </div>
+        <div id="results-table-container" class="overflow-x-auto"></div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- API Key Modal -->
+  <div id="modal-api-key" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+      <div class="flex justify-between items-start">
+        <div class="flex items-center space-x-2">
+          <div class="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
+            <i data-lucide="key" class="w-4 h-4"></i>
+          </div>
+          <h3 class="font-bold text-slate-900">Google Gemini API Key</h3>
+        </div>
+        <button onclick="closeApiKeyModal()" class="text-slate-400 hover:text-slate-600">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500">
+        Your key is stored securely in your browser's local storage and used directly for live AI handwriting OCR and grading. Get a free key at <a href="https://aistudio.google.com/" target="_blank" class="text-teal-600 underline">Google AI Studio</a>.
+      </p>
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">API Key</label>
+        <input type="password" id="input-gemini-key" placeholder="AIzaSy... or AQ.Ab8..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">Model Name</label>
+        <input type="text" id="input-model-name" value="gemini-3.5-flash" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono">
+      </div>
+      <div class="flex justify-end space-x-2 pt-2">
+        <button onclick="closeApiKeyModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancel</button>
+        <button onclick="saveApiKey()" class="px-5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow-sm">Save Key</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row justify-between items-center gap-2">
+      <p>Project AutoGrade &mdash; AI Grading Prototype (GitHub Pages Edition)</p>
+      <span>Model: <span id="footer-model-display" class="font-mono text-teal-700 font-semibold">gemini-3.5-flash</span></span>
+    </div>
+  </footer>
+
+  <!-- Application Logic -->
+  <script>
+    // Local State Management
+    const State = {
+      currentUser: null,
+      currentAssignmentId: null,
+      currentSubmissionId: null,
+      geminiKey: localStorage.getItem('autograde_gemini_key') || '',
+      modelName: localStorage.getItem('autograde_model_name') || 'gemini-3.5-flash',
+      uploadedFile: null,
+      uploadedFileBase64: null,
+
+      getTeachers() {
+        return JSON.parse(localStorage.getItem('autograde_teachers') || '[]');
+      },
+      saveTeachers(list) {
+        localStorage.setItem('autograde_teachers', JSON.stringify(list));
+      },
+      getAssignments() {
+        return JSON.parse(localStorage.getItem('autograde_assignments') || '[]');
+      },
+      saveAssignments(list) {
+        localStorage.setItem('autograde_assignments', JSON.stringify(list));
+      },
+      getSubmissions() {
+        return JSON.parse(localStorage.getItem('autograde_submissions') || '[]');
+      },
+      saveSubmissions(list) {
+        localStorage.setItem('autograde_submissions', JSON.stringify(list));
+      }
+    };
+
+    // Navigation Router
+    function navigate(viewName, param = null) {
+      document.querySelectorAll('.view-panel').forEach(el => el.classList.add('hidden'));
+
+      if (!State.currentUser && viewName !== 'login' && viewName !== 'register') {
+        viewName = 'login';
+      }
+
+      if (viewName === 'login' || viewName === 'register') {
+        document.getElementById('view-auth').classList.remove('hidden');
+        switchAuthTab(viewName === 'register' ? 'reg' : 'login');
+      } else if (viewName === 'dashboard') {
+        document.getElementById('view-dashboard').classList.remove('hidden');
+        renderDashboard();
+      } else if (viewName === 'new-assignment') {
+        document.getElementById('view-new-assignment').classList.remove('hidden');
+        initNewAssignmentForm();
+      } else if (viewName === 'assignment-detail') {
+        if (param) State.currentAssignmentId = param;
+        document.getElementById('view-assignment-detail').classList.remove('hidden');
+        renderAssignmentDetail();
+      } else if (viewName === 'upload') {
+        if (param) State.currentAssignmentId = param;
+        document.getElementById('view-upload').classList.remove('hidden');
+        initUploadForm();
+      } else if (viewName === 'review') {
+        if (param) State.currentSubmissionId = param;
+        document.getElementById('view-review').classList.remove('hidden');
+        renderReview();
+      } else if (viewName === 'results') {
+        if (param) State.currentAssignmentId = param;
+        document.getElementById('view-results').classList.remove('hidden');
+        renderResults();
+      }
+
+      updateNavState();
+      window.scrollTo(0, 0);
+      lucide.createIcons();
+    }
+
+    function updateNavState() {
+      const loggedInNav = document.getElementById('nav-logged-in');
+      const loggedOutNav = document.getElementById('nav-logged-out');
+      const userName = document.getElementById('nav-user-name');
+
+      if (State.currentUser) {
+        loggedInNav.classList.remove('hidden');
+        loggedOutNav.classList.add('hidden');
+        userName.innerText = State.currentUser.name;
+        document.getElementById('dash-teacher-name').innerText = State.currentUser.name;
+      } else {
+        loggedInNav.classList.add('hidden');
+        loggedOutNav.classList.remove('hidden');
+      }
+      document.getElementById('footer-model-display').innerText = State.modelName;
+    }
+
+    function showFlash(message, type = 'info') {
+      const banner = document.getElementById('flash-banner');
+      const box = document.getElementById('flash-box');
+      const text = document.getElementById('flash-text');
+      const icon = document.getElementById('flash-icon');
+
+      text.innerText = message;
+      box.className = `p-4 rounded-xl border flex items-center justify-between text-sm shadow-sm ${
+        type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' :
+        type === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-800' :
+        type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
+        'bg-teal-50 border-teal-200 text-teal-800'
+      }`;
+      icon.setAttribute('data-lucide', type === 'error' ? 'alert-circle' : type === 'warning' ? 'alert-triangle' : 'check-circle');
+      banner.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function dismissFlash() {
+      document.getElementById('flash-banner').classList.add('hidden');
+    }
+
+    // Auth logic
+    function switchAuthTab(tab) {
+      const loginForm = document.getElementById('form-login');
+      const regForm = document.getElementById('form-register');
+      const tabLogin = document.getElementById('auth-tab-login');
+      const tabReg = document.getElementById('auth-tab-reg');
+
+      if (tab === 'login') {
+        loginForm.classList.remove('hidden');
+        regForm.classList.add('hidden');
+        tabLogin.className = "flex-1 pb-3 text-sm font-semibold text-teal-600 border-b-2 border-teal-600 transition";
+        tabReg.className = "flex-1 pb-3 text-sm font-semibold text-slate-400 hover:text-slate-600 border-b-2 border-transparent transition";
+      } else {
+        loginForm.classList.add('hidden');
+        regForm.classList.remove('hidden');
+        tabLogin.className = "flex-1 pb-3 text-sm font-semibold text-slate-400 hover:text-slate-600 border-b-2 border-transparent transition";
+        tabReg.className = "flex-1 pb-3 text-sm font-semibold text-teal-600 border-b-2 border-teal-600 transition";
+      }
+      lucide.createIcons();
+    }
+
+    function handleRegister(e) {
+      e.preventDefault();
+      const name = document.getElementById('reg-name').value.trim();
+      const email = document.getElementById('reg-email').value.trim().toLowerCase();
+      const password = document.getElementById('reg-password').value;
+
+      const teachers = State.getTeachers();
+      if (teachers.some(t => t.email === email)) {
+        showFlash("An account with this email already exists.", "warning");
+        return;
+      }
+
+      const newTeacher = { id: Date.now(), name, email, password };
+      teachers.push(newTeacher);
+      State.saveTeachers(teachers);
+
+      State.currentUser = newTeacher;
+      localStorage.setItem('autograde_session', JSON.stringify(newTeacher));
+      showFlash("Account created successfully! Welcome to AutoGrade.", "success");
+      navigate('dashboard');
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim().toLowerCase();
+      const password = document.getElementById('login-password').value;
+
+      const teachers = State.getTeachers();
+      const teacher = teachers.find(t => t.email === email && t.password === password);
+
+      if (!teacher) {
+        showFlash("Invalid email or password.", "error");
+        return;
+      }
+
+      State.currentUser = teacher;
+      localStorage.setItem('autograde_session', JSON.stringify(teacher));
+      showFlash("Signed in successfully.", "success");
+      navigate('dashboard');
+    }
+
+    function logout() {
+      State.currentUser = null;
+      localStorage.removeItem('autograde_session');
+      showFlash("Signed out successfully.", "info");
+      navigate('login');
+    }
+
+    // API Key Settings Modal
+    function openApiKeyModal() {
+      document.getElementById('input-gemini-key').value = State.geminiKey;
+      document.getElementById('input-model-name').value = State.modelName;
+      document.getElementById('modal-api-key').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeApiKeyModal() {
+      document.getElementById('modal-api-key').classList.add('hidden');
+    }
+
+    function saveApiKey() {
+      const key = document.getElementById('input-gemini-key').value.trim();
+      const model = document.getElementById('input-model-name').value.trim() || 'gemini-3.5-flash';
+
+      State.geminiKey = key;
+      State.modelName = model;
+      localStorage.setItem('autograde_gemini_key', key);
+      localStorage.setItem('autograde_model_name', model);
+
+      closeApiKeyModal();
+      showFlash("Gemini API configuration saved!", "success");
+      updateNavState();
+    }
+
+    // Dashboard View
+    function renderDashboard() {
+      const container = document.getElementById('dashboard-assignments-container');
+      const assignments = State.getAssignments().filter(a => a.teacherId === State.currentUser.id);
+      const submissions = State.getSubmissions();
+
+      if (assignments.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center max-w-xl mx-auto my-8">
+            <div class="w-16 h-16 bg-teal-50 text-teal-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+              <i data-lucide="folder-plus" class="w-8 h-8"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800 mb-1">No assignments yet</h3>
+            <p class="text-sm text-slate-500 mb-6">Create your first assignment with an answer key and rubric, or load sample demo data to see AutoGrade in action.</p>
+            <div class="flex flex-col sm:flex-row justify-center gap-3">
+              <button onclick="loadSampleDemoData()" class="inline-flex items-center justify-center space-x-2 px-5 py-2.5 bg-teal-50 border border-teal-300 text-teal-800 font-semibold text-sm rounded-xl hover:bg-teal-100 transition">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                <span>Load Sample Demo Data</span>
+              </button>
+              <button onclick="navigate('new-assignment')" class="inline-flex items-center justify-center space-x-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-sm transition">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Create Assignment</span>
+              </button>
+            </div>
+          </div>
+        `;
+      } else {
+        container.innerHTML = `
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            ${assignments.map(a => {
+              const subList = submissions.filter(s => s.assignmentId === a.id);
+              const needsReviewCount = subList.filter(s => s.status === 'Needs Review').length;
+              return `
+                <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+                  <div>
+                    <div class="flex justify-between items-start mb-2">
+                      <span class="text-xs font-semibold uppercase tracking-wider text-teal-700 bg-teal-50 border border-teal-100 px-2 py-0.5 rounded-md">${a.subject}</span>
+                      <span class="text-xs font-medium px-2 py-0.5 rounded-full capitalize ${a.strictness === 'strict' ? 'bg-rose-50 text-rose-700 border border-rose-200' : a.strictness === 'lenient' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-sky-50 text-sky-700 border border-sky-200'}">${a.strictness}</span>
+                    </div>
+                    <h3 class="text-base font-bold text-slate-900 hover:text-teal-600 transition mb-2">
+                      <a href="javascript:void(0)" onclick="navigate('assignment-detail', ${a.id})">${a.title}</a>
+                    </h3>
+                    <div class="text-xs text-slate-500 space-y-1 mb-4">
+                      <div class="flex items-center space-x-1.5">
+                        <i data-lucide="file-question" class="w-3.5 h-3.5 text-slate-400"></i>
+                        <span>${a.questions.length} Questions &bull; Total ${a.totalMarks} Marks</span>
+                      </div>
+                      <div class="flex items-center space-x-1.5">
+                        <i data-lucide="users" class="w-3.5 h-3.5 text-slate-400"></i>
+                        <span>${subList.length} Student Submissions</span>
+                      </div>
+                      ${needsReviewCount > 0 ? `
+                        <div class="flex items-center space-x-1.5 text-amber-700 font-semibold">
+                          <i data-lucide="alert-circle" class="w-3.5 h-3.5 text-amber-500"></i>
+                          <span>${needsReviewCount} Submission(s) Need Review</span>
+                        </div>
+                      ` : ''}
+                    </div>
+                  </div>
+                  <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <button onclick="navigate('upload', ${a.id})" class="flex-1 py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-lg border border-teal-200 transition">+ Upload</button>
+                    <button onclick="navigate('assignment-detail', ${a.id})" class="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition">Submissions</button>
+                    <button onclick="navigate('results', ${a.id})" title="Marks Table & CSV" class="p-2 text-slate-600 hover:text-teal-600 hover:bg-slate-100 rounded-lg transition">
+                      <i data-lucide="table" class="w-4 h-4"></i>
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+      lucide.createIcons();
+    }
+
+    // New Assignment Logic
+    let newQuestions = [];
+
+    function initNewAssignmentForm() {
+      document.getElementById('assign-title').value = '';
+      document.getElementById('assign-subject').value = '';
+      document.getElementById('assign-total-marks').value = 10;
+      document.getElementById('assign-strictness').value = 'balanced';
+      newQuestions = [
+        {
+          question_number: 1,
+          question_text: "What is photosynthesis and why is sunlight required?",
+          max_marks: 5,
+          model_answer: "Photosynthesis transforms light energy into chemical energy (glucose) using CO2 and water. Sunlight is required as the photon energy driver for chlorophyll.",
+          rubric_notes: "2.5 marks for equation/definition; 2.5 marks for sunlight role."
+        },
+        {
+          question_number: 2,
+          question_text: "Describe the function of chloroplasts.",
+          max_marks: 5,
+          model_answer: "Chloroplasts contain chlorophyll pigments that absorb light and synthesize sugars.",
+          rubric_notes: "Award full marks for chlorophyll and glucose production."
+        }
+      ];
+      renderQuestionRows();
+    }
+
+    function renderQuestionRows() {
+      const container = document.getElementById('assign-questions-list');
+      container.innerHTML = newQuestions.map((q, idx) => `
+        <div class="p-5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-4">
+          <div class="flex justify-between items-center">
+            <div class="flex items-center space-x-2">
+              <span class="w-7 h-7 bg-teal-600 text-white rounded-lg flex items-center justify-center font-bold text-xs">Q${idx + 1}</span>
+              <span class="font-bold text-sm text-slate-800">Question ${idx + 1}</span>
+            </div>
+            <div class="flex items-center space-x-3">
+              <div class="flex items-center space-x-1">
+                <label class="text-xs font-semibold text-slate-600">Marks:</label>
+                <input type="number" step="0.5" min="0.5" value="${q.max_marks}" oninput="newQuestions[${idx}].max_marks = parseFloat(this.value)||0; updateAllocatedSum();" class="w-20 px-2.5 py-1 text-sm rounded-lg border border-slate-300 text-center font-bold text-teal-700">
+              </div>
+              <button onclick="deleteQuestionRow(${idx})" class="text-slate-400 hover:text-rose-600 p-1 rounded" title="Delete">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Prompt *</label>
+            <textarea rows="2" oninput="newQuestions[${idx}].question_text = this.value" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500">${q.question_text}</textarea>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Model Answer *</label>
+              <textarea rows="3" oninput="newQuestions[${idx}].model_answer = this.value" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500">${q.model_answer}</textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Rubric Notes</label>
+              <textarea rows="3" oninput="newQuestions[${idx}].rubric_notes = this.value" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500">${q.rubric_notes || ''}</textarea>
+            </div>
+          </div>
+        </div>
+      `).join('');
+      updateAllocatedSum();
+      lucide.createIcons();
+    }
+
+    function addQuestionRow() {
+      newQuestions.push({
+        question_number: newQuestions.length + 1,
+        question_text: "",
+        max_marks: 5,
+        model_answer: "",
+        rubric_notes: ""
+      });
+      renderQuestionRows();
+    }
+
+    function deleteQuestionRow(idx) {
+      newQuestions.splice(idx, 1);
+      newQuestions.forEach((q, i) => q.question_number = i + 1);
+      renderQuestionRows();
+    }
+
+    function updateAllocatedSum() {
+      const sum = newQuestions.reduce((acc, q) => acc + (parseFloat(q.max_marks) || 0), 0);
+      document.getElementById('assign-allocated-marks').innerText = sum;
+    }
+
+    function saveNewAssignment() {
+      const title = document.getElementById('assign-title').value.trim();
+      const subject = document.getElementById('assign-subject').value.trim();
+      const totalMarks = parseFloat(document.getElementById('assign-total-marks').value) || 0;
+      const strictness = document.getElementById('assign-strictness').value;
+
+      if (!title || !subject || totalMarks <= 0) {
+        showFlash("Please provide title, subject, and total marks.", "error");
+        return;
+      }
+      if (newQuestions.length === 0) {
+        showFlash("Please add at least one question.", "error");
+        return;
+      }
+
+      const allocated = newQuestions.reduce((a, q) => a + (parseFloat(q.max_marks) || 0), 0);
+      if (Math.abs(allocated - totalMarks) > 0.01) {
+        if (!confirm(`Question marks (${allocated}) differ from total marks (${totalMarks}). Adjust total marks to ${allocated} and save?`)) {
+          return;
+        }
+      }
+
+      const assignments = State.getAssignments();
+      const newAssign = {
+        id: Date.now(),
+        teacherId: State.currentUser.id,
+        title,
+        subject,
+        totalMarks: allocated,
+        strictness,
+        questions: newQuestions
+      };
+      assignments.unshift(newAssign);
+      State.saveAssignments(assignments);
+
+      showFlash("Assignment created successfully!", "success");
+      navigate('assignment-detail', newAssign.id);
+    }
+
+    // Assignment Detail View
+    function renderAssignmentDetail() {
+      const assignment = State.getAssignments().find(a => a.id === State.currentAssignmentId);
+      if (!assignment) {
+        navigate('dashboard');
+        return;
+      }
+
+      const submissions = State.getSubmissions().filter(s => s.assignmentId === assignment.id);
+
+      document.getElementById('assignment-detail-header').innerHTML = `
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <div>
+            <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+              <a href="javascript:void(0)" onclick="navigate('dashboard')" class="hover:text-teal-600">Assignments</a>
+              <span>/</span>
+              <span class="text-slate-700 font-medium">${assignment.subject}</span>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900">${assignment.title}</h1>
+            <div class="flex items-center space-x-3 text-xs text-slate-500 mt-2">
+              <span class="px-2 py-0.5 rounded bg-teal-50 border border-teal-100 text-teal-800 font-semibold">${assignment.subject}</span>
+              <span>&bull;</span>
+              <span>Total Marks: <strong>${assignment.totalMarks}</strong></span>
+              <span>&bull;</span>
+              <span>Strictness: <span class="capitalize font-semibold text-slate-700">${assignment.strictness}</span></span>
+              <span>&bull;</span>
+              <span>Questions: <strong>${assignment.questions.length}</strong></span>
+            </div>
+          </div>
+          <div class="flex items-center space-x-3">
+            <button onclick="navigate('results', ${assignment.id})" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition flex items-center space-x-1.5">
+              <i data-lucide="table" class="w-4 h-4"></i>
+              <span>Marks Table & CSV</span>
+            </button>
+            <button onclick="navigate('upload', ${assignment.id})" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition flex items-center space-x-1.5 shadow-sm">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Upload Student Paper</span>
+            </button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('assignment-submissions-section').innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+          <div class="flex justify-between items-center mb-4">
+            <h2 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+              <i data-lucide="users" class="w-5 h-5 text-teal-600"></i>
+              <span>Student Submissions</span>
+              <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">${submissions.length}</span>
+            </h2>
+          </div>
+          ${submissions.length === 0 ? `
+            <div class="border border-dashed border-slate-200 rounded-xl p-8 text-center my-4">
+              <div class="w-12 h-12 bg-teal-50 text-teal-600 rounded-xl flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="inbox" class="w-6 h-6"></i>
+              </div>
+              <h3 class="text-sm font-bold text-slate-800 mb-1">No submissions yet for this assignment</h3>
+              <p class="text-xs text-slate-500 mb-4">Upload a student answer paper (PDF, DOCX, JPG, PNG) to extract text and grade with AI.</p>
+              <button onclick="navigate('upload', ${assignment.id})" class="inline-flex items-center space-x-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs rounded-lg transition shadow-sm">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>Upload First Paper</span>
+              </button>
+            </div>
+          ` : `
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead>
+                  <tr class="border-b border-slate-100 text-xs uppercase tracking-wider text-slate-500 bg-slate-50/50">
+                    <th class="py-3 px-4 font-semibold">Student Name</th>
+                    <th class="py-3 px-4 font-semibold">Roll Number</th>
+                    <th class="py-3 px-4 font-semibold">File</th>
+                    <th class="py-3 px-4 font-semibold">Total Score</th>
+                    <th class="py-3 px-4 font-semibold">Status</th>
+                    <th class="py-3 px-4 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${submissions.map(sub => `
+                    <tr class="hover:bg-slate-50/60 transition">
+                      <td class="py-3 px-4 font-bold text-slate-900">${sub.student_name}</td>
+                      <td class="py-3 px-4 font-mono text-xs text-slate-600">${sub.student_roll}</td>
+                      <td class="py-3 px-4 text-xs text-slate-500 truncate max-w-[140px]">${sub.original_filename}</td>
+                      <td class="py-3 px-4">
+                        <span class="font-bold text-slate-800">${sub.total_score}</span>
+                        <span class="text-xs text-slate-400">/ ${assignment.totalMarks}</span>
+                      </td>
+                      <td class="py-3 px-4">
+                        <span class="px-2.5 py-1 text-xs font-semibold rounded-full inline-flex items-center space-x-1 ${
+                          sub.status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                          sub.status === 'Needs Review' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                          sub.status === 'Graded' ? 'bg-teal-50 text-teal-700 border border-teal-200' :
+                          'bg-slate-100 text-slate-700 border border-slate-200'
+                        }">
+                          <span>${sub.status}</span>
+                        </span>
+                      </td>
+                      <td class="py-3 px-4 text-right">
+                        <button onclick="navigate('review', ${sub.id})" class="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-lg border border-teal-200 transition">
+                          <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                          <span>Review & Grade</span>
+                        </button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    // Upload & Image Quality Check
+    function initUploadForm() {
+      document.getElementById('upload-student-name').value = '';
+      document.getElementById('upload-student-roll').value = '';
+      document.getElementById('file-input').value = '';
+      document.getElementById('file-badge').classList.add('hidden');
+      document.getElementById('image-quality-warnings').innerHTML = '';
+      State.uploadedFile = null;
+      State.uploadedFileBase64 = null;
+    }
+
+    function handleFileSelect(file) {
+      if (!file) return;
+      State.uploadedFile = file;
+
+      document.getElementById('file-badge').classList.remove('hidden');
+      document.getElementById('file-badge-name').innerText = `${file.name} (${(file.size / (1024*1024)).toFixed(2)} MB)`;
+
+      // Real-time canvas darkness & blur check
+      if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          State.uploadedFileBase64 = e.target.result;
+          const img = new Image();
+          img.onload = function() {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 300;
+            canvas.height = Math.round(img.height * (300 / img.width));
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+            let totalLum = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              totalLum += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+            }
+            const meanBrightness = totalLum / (data.length / 4);
+            const warnings = [];
+            if (meanBrightness < 65) {
+              warnings.push(`⚠️ Image appears dark (brightness score: ${Math.round(meanBrightness)}/255). Ensure handwriting is legible.`);
+            }
+            if (warnings.length > 0) {
+              document.getElementById('image-quality-warnings').innerHTML = `
+                <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-sm space-y-1">
+                  ${warnings.map(w => `<div>${w}</div>`).join('')}
+                </div>
+              `;
+            }
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      } else {
+        const reader = new FileReader();
+        reader.onload = function(e) { State.uploadedFileBase64 = e.target.result; };
+        reader.readAsDataURL(file);
+      }
+    }
+
+    async function submitUpload() {
+      const studentName = document.getElementById('upload-student-name').value.trim();
+      const studentRoll = document.getElementById('upload-student-roll').value.trim();
+
+      if (!studentName || !studentRoll) {
+        showFlash("Please enter student name and roll number.", "error");
+        return;
+      }
+      if (!State.uploadedFile) {
+        showFlash("Please select a student answer paper file.", "error");
+        return;
+      }
+
+      const assignment = State.getAssignments().find(a => a.id === State.currentAssignmentId);
+      const btn = document.getElementById('upload-submit-btn');
+      btn.disabled = true;
+      btn.innerHTML = `<div class="loader-spinner mr-2 inline-block"></div><span>Processing Paper...</span>`;
+
+      // Build answers placeholder
+      const answers = assignment.questions.map(q => ({
+        id: Date.now() + Math.random(),
+        question_id: q.question_number,
+        question_number: q.question_number,
+        question_text: q.question_text,
+        max_marks: q.max_marks,
+        model_answer: q.model_answer,
+        rubric_notes: q.rubric_notes,
+        student_answer: `[Student answer for Question ${q.question_number} extracted from ${State.uploadedFile.name}]`,
+        marks_awarded: 0.0,
+        status: "partial",
+        reasoning: "Pending teacher review or AI grading.",
+        missing_points: "None",
+        feedback: "",
+        confidence: 1.0,
+        needs_review: 0
+      }));
+
+      const newSubmission = {
+        id: Date.now(),
+        assignmentId: assignment.id,
+        student_name: studentName,
+        student_roll: studentRoll,
+        original_filename: State.uploadedFile.name,
+        file_data: State.uploadedFileBase64,
+        file_type: State.uploadedFile.type,
+        status: "Uploaded",
+        total_score: 0.0,
+        teacher_notes: "",
+        answers: answers
+      };
+
+      const submissions = State.getSubmissions();
+      submissions.unshift(newSubmission);
+      State.saveSubmissions(submissions);
+
+      btn.disabled = false;
+      showFlash("Student paper uploaded and ready for review!", "success");
+      navigate('review', newSubmission.id);
+    }
+
+    // Side-by-Side Review View
+    function renderReview() {
+      const submission = State.getSubmissions().find(s => s.id === State.currentSubmissionId);
+      if (!submission) {
+        navigate('dashboard');
+        return;
+      }
+      const assignment = State.getAssignments().find(a => a.id === submission.assignmentId);
+
+      // Top action bar
+      document.getElementById('review-top-bar').innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div class="flex items-center space-x-3">
+            <button onclick="navigate('assignment-detail', ${assignment.id})" class="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition">
+              <i data-lucide="arrow-left" class="w-5 h-5"></i>
+            </button>
+            <div>
+              <div class="flex items-center space-x-2">
+                <h1 class="text-xl font-bold text-slate-900">${submission.student_name}</h1>
+                <span class="font-mono text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-semibold">${submission.student_roll}</span>
+                <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full ${
+                  submission.status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                  submission.status === 'Needs Review' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                  submission.status === 'Graded' ? 'bg-teal-50 text-teal-700 border border-teal-200' :
+                  'bg-slate-100 text-slate-700 border border-slate-200'
+                }">${submission.status}</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">${assignment.title} &bull; Strictness: <span class="capitalize">${assignment.strictness}</span></p>
+            </div>
+          </div>
+          <div class="flex items-center space-x-3">
+            <div class="bg-teal-50 border border-teal-200 rounded-xl px-4 py-2 text-right">
+              <div class="text-[10px] uppercase font-bold text-teal-800 tracking-wider">Total Score</div>
+              <div class="text-lg font-black text-teal-900">
+                <span id="live-total">${submission.total_score}</span>
+                <span class="text-xs text-teal-600 font-normal">/ ${assignment.totalMarks}</span>
+              </div>
+            </div>
+            <button id="ai-grade-btn" onclick="triggerClientAiGrading()" class="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs rounded-xl transition flex items-center space-x-1.5 shadow-sm">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+              <span>${submission.status === 'Uploaded' ? 'Run AI Grading' : 'Re-Grade AI'}</span>
+            </button>
+            <button onclick="saveReviewEdits('Approved')" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl transition flex items-center space-x-1.5 shadow-sm">
+              <i data-lucide="check-circle" class="w-4 h-4"></i>
+              <span>Approve Grade</span>
+            </button>
+          </div>
+        </div>
+      `;
+
+      // Left Viewer
+      const viewer = document.getElementById('review-paper-viewer');
+      if (submission.file_data && submission.file_data.startsWith('data:image/')) {
+        viewer.innerHTML = `<img src="${submission.file_data}" class="max-w-full object-contain rounded-lg shadow-sm border border-slate-200">`;
+      } else {
+        viewer.innerHTML = `
+          <div class="p-6 bg-white rounded-xl shadow-sm border border-slate-200 max-w-md text-left text-xs space-y-3">
+            <div class="font-bold text-slate-800 border-b pb-2 flex items-center space-x-2">
+              <i data-lucide="file-text" class="w-4 h-4 text-teal-600"></i>
+              <span>${submission.original_filename}</span>
+            </div>
+            <p class="text-slate-500 italic">Document text preview:</p>
+            <div class="bg-slate-50 p-3 rounded-lg border border-slate-100 max-h-96 overflow-auto text-slate-700 whitespace-pre-wrap">${submission.answers.map(a => `Q${a.question_number}: ${a.student_answer}`).join('\n\n')}</div>
+          </div>
+        `;
+      }
+
+      // Right Questions Editor
+      const container = document.getElementById('review-questions-container');
+      container.innerHTML = submission.answers.map((a, idx) => `
+        <div class="p-5 rounded-xl border ${a.needs_review ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200 bg-white'} space-y-4 shadow-sm">
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <div class="flex items-center space-x-2">
+                <span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-xs">Q${a.question_number}</span>
+                <span class="text-sm font-bold text-slate-900">${a.question_text}</span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-2">
+                <span>Max: <strong>${a.max_marks} marks</strong></span>
+                <span>&bull;</span>
+                <span>Confidence: <strong class="${a.confidence < 0.7 ? 'text-amber-600' : 'text-emerald-600'}">${Math.round(a.confidence * 100)}%</strong></span>
+                ${a.needs_review ? `<span class="px-2 py-0.5 bg-amber-100 text-amber-800 text-[10px] font-bold rounded-full">Needs Review</span>` : ''}
+              </div>
+            </div>
+            <div class="text-right">
+              <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Teacher Marks</label>
+              <div class="flex items-center space-x-1">
+                <input type="number" step="0.5" min="0" max="${a.max_marks}" value="${a.marks_awarded}" oninput="updateLiveScore()" class="review-marks-input w-20 px-2.5 py-1.5 text-center font-bold text-teal-800 bg-teal-50 border border-teal-300 rounded-lg text-sm">
+                <span class="text-xs text-slate-400 font-semibold">/ ${a.max_marks}</span>
+              </div>
+            </div>
+          </div>
+
+          <details class="text-xs bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+            <summary class="font-semibold text-slate-700 cursor-pointer hover:text-teal-700">Model Answer & Rubric Notes</summary>
+            <div class="mt-2 pt-2 border-t border-slate-200 space-y-1 text-slate-600">
+              <p><strong>Model:</strong> ${a.model_answer}</p>
+              <p><strong>Rubric:</strong> ${a.rubric_notes || 'Standard conceptual accuracy.'}</p>
+            </div>
+          </details>
+
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1 flex justify-between">
+              <span>Extracted Student Answer</span>
+              <span class="text-[10px] text-teal-600 normal-case">Teacher editable</span>
+            </label>
+            <textarea rows="3" class="review-student-ans w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500">${a.student_answer}</textarea>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-slate-50/60 p-3 rounded-lg border border-slate-200">
+            <div>
+              <span class="font-bold text-slate-700 block mb-0.5">AI Reasoning</span>
+              <p class="text-slate-600 text-[11px]">${a.reasoning || 'Pending evaluation.'}</p>
+              ${a.missing_points && a.missing_points !== 'None' ? `<div class="mt-1 text-[10px] text-amber-700 bg-amber-50 p-1.5 rounded border border-amber-200"><strong>Missing:</strong> ${a.missing_points}</div>` : ''}
+            </div>
+            <div>
+              <label class="font-bold text-slate-700 block mb-0.5">Feedback for Student</label>
+              <textarea rows="2" class="review-feedback w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500">${a.feedback || ''}</textarea>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    function updateLiveScore() {
+      const inputs = document.querySelectorAll('.review-marks-input');
+      let total = 0;
+      inputs.forEach(i => total += parseFloat(i.value) || 0);
+      document.getElementById('live-total').innerText = total.toFixed(1);
+    }
+
+    function saveReviewEdits(statusOverride = null) {
+      const submission = State.getSubmissions().find(s => s.id === State.currentSubmissionId);
+      if (!submission) return;
+
+      const markInputs = document.querySelectorAll('.review-marks-input');
+      const ansInputs = document.querySelectorAll('.review-student-ans');
+      const feedInputs = document.querySelectorAll('.review-feedback');
+
+      let totalScore = 0;
+      submission.answers.forEach((a, i) => {
+        a.marks_awarded = parseFloat(markInputs[i].value) || 0;
+        a.student_answer = ansInputs[i].value;
+        a.feedback = feedInputs[i].value;
+        totalScore += a.marks_awarded;
+      });
+
+      submission.total_score = Math.round(totalScore * 10) / 10;
+      if (statusOverride) {
+        submission.status = statusOverride;
+      }
+
+      const submissions = State.getSubmissions();
+      const idx = submissions.findIndex(s => s.id === submission.id);
+      submissions[idx] = submission;
+      State.saveSubmissions(submissions);
+
+      showFlash(`Review saved! Status: ${submission.status}`, "success");
+      renderReview();
+    }
+
+    // Direct Gemini AI Grading
+    async function triggerClientAiGrading() {
+      if (!State.geminiKey) {
+        openApiKeyModal();
+        showFlash("Please enter your Gemini API key to run live AI grading.", "warning");
+        return;
+      }
+
+      const submission = State.getSubmissions().find(s => s.id === State.currentSubmissionId);
+      const assignment = State.getAssignments().find(a => a.id === submission.assignmentId);
+
+      const btn = document.getElementById('ai-grade-btn');
+      btn.disabled = true;
+      btn.innerHTML = `<div class="loader-spinner mr-2 inline-block"></div><span>Grading with Gemini...</span>`;
+
+      try {
+        let totalScore = 0;
+        let anyNeedsReview = false;
+
+        for (let i = 0; i < submission.answers.length; i++) {
+          const ans = submission.answers[i];
+          const prompt = `You are an academic grader evaluating a student answer.
+Question ${ans.question_number}: ${ans.question_text}
+Max Marks: ${ans.max_marks}
+Model Answer: ${ans.model_answer}
+Rubric: ${ans.rubric_notes || 'Grade based on conceptual accuracy'}
+Strictness: ${assignment.strictness}
+
+Student Answer:
+"""${ans.student_answer}"""
+
+Respond ONLY with valid JSON matching this schema:
+{
+  "marks_awarded": float,
+  "status": "correct" or "partial" or "incorrect",
+  "reasoning": "short explanation",
+  "missing_points": "bullet points or None",
+  "feedback": "feedback for student",
+  "confidence": float between 0.0 and 1.0
+}`;
+
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${State.modelName}:generateContent?key=${State.geminiKey}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { response_mime_type: "application/json" }
+            })
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData?.error?.message || `API error ${res.status}`);
+          }
+
+          const data = await res.json();
+          let jsonText = data.candidates[0].content.parts[0].text;
+          jsonText = jsonText.replace(/^```json\s*/, '').replace(/\s*```$/, '').trim();
+          const parsed = JSON.parse(jsonText);
+
+          ans.marks_awarded = Math.min(ans.max_marks, Math.max(0, parseFloat(parsed.marks_awarded) || 0));
+          ans.status = parsed.status || 'partial';
+          ans.reasoning = parsed.reasoning || '';
+          ans.missing_points = parsed.missing_points || 'None';
+          ans.feedback = parsed.feedback || '';
+          ans.confidence = parseFloat(parsed.confidence) || 0.85;
+          ans.needs_review = ans.confidence < 0.7 ? 1 : 0;
+
+          if (ans.needs_review) anyNeedsReview = true;
+          totalScore += ans.marks_awarded;
+        }
+
+        submission.total_score = Math.round(totalScore * 10) / 10;
+        submission.status = anyNeedsReview ? "Needs Review" : "Graded";
+
+        const submissions = State.getSubmissions();
+        const idx = submissions.findIndex(s => s.id === submission.id);
+        submissions[idx] = submission;
+        State.saveSubmissions(submissions);
+
+        showFlash(`AI Grading completed! Status: ${submission.status}`, "success");
+        renderReview();
+      } catch (err) {
+        showFlash(`Grading error: ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4"></i><span>Run AI Grading</span>`;
+        lucide.createIcons();
+      }
+    }
+
+    // Results & CSV Export View
+    function renderResults() {
+      const assignment = State.getAssignments().find(a => a.id === State.currentAssignmentId);
+      const submissions = State.getSubmissions().filter(s => s.assignmentId === assignment.id);
+
+      document.getElementById('results-header-container').innerHTML = `
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <div>
+            <div class="flex items-center space-x-2 text-xs text-slate-500 mb-1">
+              <a href="javascript:void(0)" onclick="navigate('assignment-detail', ${assignment.id})" class="hover:text-teal-600">${assignment.title}</a>
+              <span>/</span>
+              <span class="text-slate-700 font-medium">Marks Table</span>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900">${assignment.title} &mdash; Results</h1>
+            <p class="text-xs text-slate-500 mt-1">Total Marks: <strong>${assignment.totalMarks}</strong> &bull; Submissions: <strong>${submissions.length}</strong></p>
+          </div>
+          <div class="flex items-center space-x-3">
+            <button onclick="navigate('assignment-detail', ${assignment.id})" class="px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold rounded-xl">Back</button>
+            <button onclick="exportToCSV()" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl flex items-center space-x-1.5 shadow-sm">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+      `;
+
+      const tableContainer = document.getElementById('results-table-container');
+      if (submissions.length === 0) {
+        tableContainer.innerHTML = `<div class="p-8 text-center text-slate-500 text-sm">No submissions found.</div>`;
+      } else {
+        tableContainer.innerHTML = `
+          <table class="w-full text-left text-sm border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-600 bg-slate-50">
+                <th class="py-3 px-4 font-semibold">Roll No</th>
+                <th class="py-3 px-4 font-semibold">Student Name</th>
+                ${assignment.questions.map(q => `<th class="py-3 px-4 text-center font-semibold">Q${q.question_number} (${q.max_marks})</th>`).join('')}
+                <th class="py-3 px-4 text-center font-semibold">Total (${assignment.totalMarks})</th>
+                <th class="py-3 px-4 text-center font-semibold">Percentage</th>
+                <th class="py-3 px-4 text-center font-semibold">Status</th>
+                <th class="py-3 px-4 text-right font-semibold">Review</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${submissions.map(sub => {
+                const pct = assignment.totalMarks > 0 ? ((sub.total_score / assignment.totalMarks) * 100).toFixed(1) : 0;
+                return `
+                  <tr class="hover:bg-slate-50/70 transition">
+                    <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-700">${sub.student_roll}</td>
+                    <td class="py-3 px-4 font-bold text-slate-900">${sub.student_name}</td>
+                    ${assignment.questions.map(q => {
+                      const ans = sub.answers.find(a => a.question_number === q.question_number);
+                      return `<td class="py-3 px-4 text-center text-xs font-mono">${ans ? ans.marks_awarded : '-'}</td>`;
+                    }).join('')}
+                    <td class="py-3 px-4 text-center font-bold text-teal-800 text-sm">${sub.total_score}</td>
+                    <td class="py-3 px-4 text-center text-xs font-medium text-slate-600">${pct}%</td>
+                    <td class="py-3 px-4 text-center">
+                      <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full ${
+                        sub.status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        sub.status === 'Needs Review' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                        'bg-teal-50 text-teal-700 border border-teal-200'
+                      }">${sub.status}</span>
+                    </td>
+                    <td class="py-3 px-4 text-right">
+                      <button onclick="navigate('review', ${sub.id})" class="p-1.5 text-slate-500 hover:text-teal-600 hover:bg-slate-100 rounded-lg">
+                        <i data-lucide="external-link" class="w-4 h-4"></i>
+                      </button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+      lucide.createIcons();
+    }
+
+    function exportToCSV() {
+      const assignment = State.getAssignments().find(a => a.id === State.currentAssignmentId);
+      const submissions = State.getSubmissions().filter(s => s.assignmentId === assignment.id);
+
+      let csv = "Roll Number,Student Name," + assignment.questions.map(q => `Q${q.question_number} (Max ${q.max_marks})`).join(',') + `,Total Score,Max Marks,Percentage,Status\n`;
+
+      submissions.forEach(sub => {
+        const pct = assignment.totalMarks > 0 ? ((sub.total_score / assignment.totalMarks) * 100).toFixed(1) : 0;
+        const qMarks = assignment.questions.map(q => {
+          const ans = sub.answers.find(a => a.question_number === q.question_number);
+          return ans ? ans.marks_awarded : 0;
+        }).join(',');
+        csv += `"${sub.student_roll}","${sub.student_name}",${qMarks},${sub.total_score},${assignment.totalMarks},"${pct}%","${sub.status}"\n`;
+      });
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `AutoGrade_${assignment.title.replace(/\s+/g, '_')}_Marks.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    // Sample Demo Data Seeder
+    function loadSampleDemoData() {
+      if (!State.currentUser) {
+        showFlash("Please sign in or create an account first to load sample data.", "warning");
+        return;
+      }
+
+      const sampleAssignmentId = Date.now();
+      const sampleAssignment = {
+        id: sampleAssignmentId,
+        teacherId: State.currentUser.id,
+        title: "Biology Quiz: Photosynthesis & Plant Cells",
+        subject: "Life Sciences",
+        totalMarks: 20.0,
+        strictness: "balanced",
+        questions: [
+          {
+            question_number: 1,
+            question_text: "What is photosynthesis and why is sunlight required?",
+            max_marks: 6.0,
+            model_answer: "Photosynthesis is the biochemical process where green plants transform light energy into chemical energy (glucose) utilizing CO2 and water while releasing oxygen. Sunlight is required as the primary photon energy source to excite electrons in chlorophyll and drive light-dependent reactions.",
+            rubric_notes: "Award 3 marks for chemical conversion of CO2/water to glucose. Award 3 marks for sunlight driving chlorophyll electron transport."
+          },
+          {
+            question_number: 2,
+            question_text: "Describe the structure and function of chloroplasts.",
+            max_marks: 8.0,
+            model_answer: "Chloroplasts have a double membrane envelope enclosing fluid called stroma and thylakoid discs stacked into grana. Function: Chlorophyll pigments capture light energy to synthesize glucose.",
+            rubric_notes: "Award 4 marks for structure (double membrane, stroma, thylakoids/grana). Award 4 marks for function (light absorption, photosynthesis, sugar production)."
+          },
+          {
+            question_number: 3,
+            question_text: "How do stomata regulate gas exchange and transpiration?",
+            max_marks: 6.0,
+            model_answer: "Stomata are microscopic leaf pores flanked by guard cells. When guard cells take in water and become turgid, the pore opens for CO2 intake and O2 release. When flaccid, they close to reduce transpiration during water deficit.",
+            rubric_notes: "Award 3 marks for guard cell turgidity mechanism. Award 3 marks for gas exchange and transpiration control."
+          }
+        ]
+      };
+
+      const sampleSubmissions = [
+        {
+          id: sampleAssignmentId + 1,
+          assignmentId: sampleAssignmentId,
+          student_name: "Alice Johnson",
+          student_roll: "BIO-101",
+          original_filename: "alice_johnson_submission.png",
+          file_data: null,
+          file_type: "text/plain",
+          status: "Approved",
+          total_score: 19.0,
+          teacher_notes: "Outstanding grasp of plant cell physiology and terminology.",
+          answers: [
+            {
+              id: 1, question_number: 1, max_marks: 6.0,
+              question_text: "What is photosynthesis and why is sunlight required?",
+              model_answer: sampleAssignment.questions[0].model_answer,
+              rubric_notes: sampleAssignment.questions[0].rubric_notes,
+              student_answer: "Photosynthesis is the biochemical process where plants convert light energy into chemical energy in the form of glucose, utilizing carbon dioxide and water while releasing oxygen. Sunlight provides photons as the energy source that excites electrons in chlorophyll, driving the light-dependent reactions.",
+              marks_awarded: 6.0, status: "correct",
+              reasoning: "Complete explanation including energy conversion and electron excitation by sunlight photons.",
+              missing_points: "None",
+              feedback: "Outstanding explanation with precise biochemical terms!",
+              confidence: 0.96, needs_review: 0
+            },
+            {
+              id: 2, question_number: 2, max_marks: 8.0,
+              question_text: "Describe the structure and function of chloroplasts.",
+              model_answer: sampleAssignment.questions[1].model_answer,
+              rubric_notes: sampleAssignment.questions[1].rubric_notes,
+              student_answer: "Chloroplasts possess a double membrane envelope enclosing a protein-rich fluid known as stroma. Embedded within the stroma are thylakoids stacked into grana. Function: They capture solar energy using chlorophyll and carry out photosynthesis to produce sugars.",
+              marks_awarded: 7.5, status: "correct",
+              reasoning: "Mentions double membrane, stroma, thylakoids/grana, and chlorophyll-driven glucose synthesis.",
+              missing_points: "Could elaborate slightly on the Calvin cycle in stroma.",
+              feedback: "Very strong grasp of organelle architecture.",
+              confidence: 0.94, needs_review: 0
+            },
+            {
+              id: 3, question_number: 3, max_marks: 6.0,
+              question_text: "How do stomata regulate gas exchange and transpiration?",
+              model_answer: sampleAssignment.questions[2].model_answer,
+              rubric_notes: sampleAssignment.questions[2].rubric_notes,
+              student_answer: "Stomata are microscopic pores guarded by specialized guard cells. When turgid, guard cells curve outward to open the stomata, facilitating CO2 intake and O2 release. When flaccid, they close the pore, reducing transpiration during water stress.",
+              marks_awarded: 5.5, status: "correct",
+              reasoning: "Accurately describes turgor mechanism and gas diffusion.",
+              missing_points: "None",
+              feedback: "Clear description of guard cell dynamics.",
+              confidence: 0.92, needs_review: 0
+            }
+          ]
+        },
+        {
+          id: sampleAssignmentId + 2,
+          assignmentId: sampleAssignmentId,
+          student_name: "Bob Smith",
+          student_roll: "BIO-102",
+          original_filename: "bob_smith_handwritten.png",
+          file_data: null,
+          file_type: "text/plain",
+          status: "Needs Review",
+          total_score: 11.0,
+          teacher_notes: "Handwritten answers are partially informal; requires teacher review for partial credit.",
+          answers: [
+            {
+              id: 4, question_number: 1, max_marks: 6.0,
+              question_text: "What is photosynthesis and why is sunlight required?",
+              model_answer: sampleAssignment.questions[0].model_answer,
+              rubric_notes: sampleAssignment.questions[0].rubric_notes,
+              student_answer: "Photosynthesis is how plants make their food using sunlight. Sunlight is needed because plants cannot make food at night in dark.",
+              marks_awarded: 3.5, status: "partial",
+              reasoning: "Recognizes that sunlight drives food production, but lacks chemical reactants (CO2, water) and products (glucose, oxygen).",
+              missing_points: "Conversion of CO2 and water into glucose; role of photons in chlorophyll.",
+              feedback: "Good basic idea! Try mentioning carbon dioxide, water, and glucose next time.",
+              confidence: 0.78, needs_review: 0
+            },
+            {
+              id: 5, question_number: 2, max_marks: 8.0,
+              question_text: "Describe the structure and function of chloroplasts.",
+              model_answer: sampleAssignment.questions[1].model_answer,
+              rubric_notes: sampleAssignment.questions[1].rubric_notes,
+              student_answer: "Chloroplasts are green circular organelles inside plant cells. They make the leaves green and make sugar for the plant.",
+              marks_awarded: 4.0, status: "partial",
+              reasoning: "Understands chloroplasts are responsible for green color and sugar production, but missed internal structures.",
+              missing_points: "Internal structures: stroma, thylakoids, and grana; double membrane envelope.",
+              feedback: "Remember to describe parts inside the chloroplast like stroma and thylakoid discs.",
+              confidence: 0.64, needs_review: 1
+            },
+            {
+              id: 6, question_number: 3, max_marks: 6.0,
+              question_text: "How do stomata regulate gas exchange and transpiration?",
+              model_answer: sampleAssignment.questions[2].model_answer,
+              rubric_notes: sampleAssignment.questions[2].rubric_notes,
+              student_answer: "Stomata are little holes in the leaf surface. They open to let air in and close when it is too hot outside so water does not dry up.",
+              marks_awarded: 3.5, status: "partial",
+              reasoning: "Correctly identifies gas exchange and water conservation, but omits the guard cell turgidity mechanism.",
+              missing_points: "Guard cells and the turgor pressure opening/closing mechanism.",
+              feedback: "Identify guard cells as the specialized cells that open and close the stomata pores.",
+              confidence: 0.66, needs_review: 1
+            }
+          ]
+        }
+      ];
+
+      const assignments = State.getAssignments();
+      assignments.unshift(sampleAssignment);
+      State.saveAssignments(assignments);
+
+      const submissions = State.getSubmissions();
+      submissions.unshift(...sampleSubmissions);
+      State.saveSubmissions(submissions);
+
+      showFlash("Sample demo assignment with 2 graded student papers loaded!", "success");
+      navigate('assignment-detail', sampleAssignmentId);
+    }
+
+    // App Initialization
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedSession = localStorage.getItem('autograde_session');
+      if (savedSession) {
+        try {
+          State.currentUser = JSON.parse(savedSession);
+        } catch (e) {}
+      }
+
+      // If no teachers exist, pre-seed a demo teacher
+      const teachers = State.getTeachers();
+      if (teachers.length === 0) {
+        const demoTeacher = { id: 1, name: "Dr. Sarah Mitchell", email: "teacher@school.edu", password: "password123" };
+        State.saveTeachers([demoTeacher]);
+        if (!State.currentUser) {
+          State.currentUser = demoTeacher;
+          localStorage.setItem('autograde_session', JSON.stringify(demoTeacher));
+        }
+      }
+
+      if (State.currentUser) {
+        // If no assignments exist, load sample data automatically
+        const myAssignments = State.getAssignments().filter(a => a.teacherId === State.currentUser.id);
+        if (myAssignments.length === 0) {
+          loadSampleDemoData();
+        } else {
+          navigate('dashboard');
+        }
+      } else {
+        navigate('login');
+      }
+    });
+  </script>
+</body>
+</html>

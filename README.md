@@ -1,21 +1,35 @@
 # Project AutoGrade 🎓
 
-A working prototype of **Project AutoGrade**: an AI-assisted web application where teachers upload student assignments (PDF, DOCX, JPG, PNG) and Gemini AI grades them against an answer key and rubric notes. Teachers can review and override every grade on an interactive side-by-side split screen, then export marks to CSV.
+An intelligent, AI-assisted web application where teachers create assignments and upload student papers (PDF, DOCX, JPG, PNG, handwritten scans) and Google Gemini AI evaluates them with rubric criteria, point deduction reasoning, constructive feedback, and side-by-side human-in-the-loop teacher review.
+
+👉 **Live GitHub Pages Demo**: [https://sandeephugar564.github.io/autograde/](https://sandeephugar564.github.io/autograde/)  
+👉 **Full Stack App**: FastAPI + SQLite + Gemini Vision OCR (Runs locally or deployed to Render / Railway via `render.yaml`)
 
 ---
 
-## Prototype Features
+## 🚀 Key Features
 
-1. **Teacher Login & Privacy**: Simple teacher signup, login, and secure sessions. Each teacher sees only their own data.
-2. **Create Assignment**: Define title, subject, total marks, questions with marks per question, model answers, rubric notes, and strictness (*Strict*, *Balanced*, or *Lenient*).
-3. **Upload Submissions**: Drag-and-drop student papers (PDF, DOCX, JPG, PNG). Validates file format and size (<15MB). Warns if an image is blurry or too dark.
-4. **Text Extraction**: Reads typed files (PDF, DOCX). For handwritten papers and scans, utilizes AI vision OCR to read handwriting and split answers by question. Allows the teacher to edit the extracted text.
-5. **AI Grading Engine**: Evaluates student answers against model answers and rubric notes. Returns marks, status (*correct*, *partial*, *incorrect*), reasoning, missing points, and student feedback. Flags low-confidence answers as *"Needs Review"*. Includes schema validation and auto-retries for malformed JSON.
-6. **Side-by-Side Teacher Review**: Original student paper on the left pane; editable extracted text and AI marks on the right pane. Teacher can override any marks or feedback and click **Approve Grade**.
-7. **Results & CSV Export**: Complete marks sheet for the assignment with individual question scores, total score, percentage, and one-click CSV export.
-8. **Instant Demo Data**: Pre-seeded with 1 sample assignment (*Biology Quiz*) and 2 sample student submissions (*Alice Johnson* - 19/20 Approved; *Bob Smith* - 11/20 Needs Review) to allow immediate testing without uploading files.
+1. **Dual Role Portals (Teacher & Student)**:
+   - **Teacher Portal**: Create assignments with custom point distribution, rubric notes, and strictness levels. View class marksheets, approve/override AI grading, and export marks to CSV.
+   - **Student Portal**: Students sign in, join assignments with unique 6-character codes, upload submissions, and view published scores & feedback.
+2. **Dark / Light Mode**: Beautiful system-aware dark theme toggle with seamless state persistence across sessions.
+3. **AI Vision & Document OCR**:
+   - Handles typed PDFs & Word documents.
+   - For handwritten answer sheets and scanned PDFs, utilizes Gemini Vision OCR to transcribe handwriting and map answers to individual questions.
+4. **Resilient AI Grading Engine**:
+   - Evaluates answers against model solutions and rubric criteria.
+   - Auto-retry with backoff and model cascade (`gemini-2.5-flash` → `gemini-2.5-flash-lite`) to avoid 503 high-demand errors.
+5. **Side-by-Side Review Screen**:
+   - Original student answer sheet on the left pane.
+   - Editable student text, question-by-question marks, reasoning, and teacher feedback on the right pane.
+6. **Student Waiting Experience**:
+   - Interactive mini-games hub (Tic-Tac-Toe, Quick Math Sprint, Memory Match) while papers grade in the background.
+7. **Account & Profile Management**:
+   - User profile settings, avatar photo upload, and secure password reset flow.
+8. **Instant Demo Data**: Pre-seeded sample assignments (*Biology Quiz*) and graded student submissions (*Alice Johnson* & *Bob Smith*) for immediate testing.
 
 ---
+
 
 ## Quick Start (How to Run Locally)
 

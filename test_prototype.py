@@ -48,7 +48,8 @@ def test_database_and_auth():
         
         # Test session token creation and decoding
         token = create_session_token(teacher_id)
-        assert decode_session_token(token) == teacher_id
+        session_data = decode_session_token(token)
+        assert session_data is not None and session_data["user_id"] == teacher_id
         
     print("  -> Database schema and teacher auth passed!")
     return teacher_id

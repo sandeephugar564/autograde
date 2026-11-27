@@ -44,7 +44,7 @@ def get_current_user(request: Request):
         return None
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, name, email, role, created_at FROM users WHERE id = ?", (session_data["user_id"],))
+        cursor.execute("SELECT id, name, email, role, institution, avatar_url, created_at FROM users WHERE id = ?", (session_data["user_id"],))
         user = cursor.fetchone()
         return user
 

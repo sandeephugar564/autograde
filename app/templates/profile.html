@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile - AutoGrade{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6">
+
+  <!-- Header -->
+  <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100">User Profile & Settings</h1>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Manage your account information, institution, and security</p>
+    </div>
+    <div class="flex items-center space-x-2">
+      <span class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider {% if user.role == 'student' %}bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300{% else %}bg-teal-100 text-teal-800 dark:bg-teal-950/80 dark:text-teal-300{% endif %}">
+        {{ user.role }} Account
+      </span>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+    <!-- Left Column: Avatar & Summary Card -->
+    <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm text-center space-y-4">
+      <div class="relative w-28 h-28 mx-auto rounded-full bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center font-bold text-3xl uppercase overflow-hidden border-4 border-white dark:border-slate-700 shadow-lg">
+        {% if user.avatar_url %}
+        <img src="{{ user.avatar_url }}" alt="Profile avatar" class="w-full h-full object-cover">
+        {% else %}
+        {{ user.name[:1] }}
+        {% endif %}
+      </div>
+
+      <div>
+        <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">{{ user.name }}</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">{{ user.email }}</p>
+        {% if user.institution %}
+        <p class="text-xs font-medium text-teal-700 dark:text-teal-400 mt-1 flex items-center justify-center space-x-1">
+          <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
+          <span>{{ user.institution }}</span>
+        </p>
+        {% endif %}
+      </div>
+
+      <div class="pt-4 border-t border-slate-100 dark:border-slate-700 text-left text-xs space-y-2 text-slate-500 dark:text-slate-400">
+        <div class="flex justify-between">
+          <span>Role:</span>
+          <span class="font-semibold text-slate-700 dark:text-slate-200 capitalize">{{ user.role }}</span>
+        </div>
+        <div class="flex justify-between">
+          <span>Joined:</span>
+          <span class="font-semibold text-slate-700 dark:text-slate-200">{{ user.created_at[:10] if user.created_at else 'Active' }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Edit Profile & Password Tabs -->
+    <div class="md:col-span-2 space-y-6">
+
+      <!-- Edit Information Form -->
+      <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+        <h3 class="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center space-x-2">
+          <i data-lucide="user" class="w-4 h-4 text-teal-600 dark:text-teal-400"></i>
+          <span>Personal Information</span>
+        </h3>
+
+        <form action="/profile" method="POST" enctype="multipart/form-data" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">Full Name</label>
+            <input type="text" name="name" value="{{ user.name }}" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-teal-500 outline-none">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">Email Address (Read-only)</label>
+            <input type="email" value="{{ user.email }}" disabled class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 text-slate-500 dark:text-slate-400 text-sm cursor-not-allowed">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">Institution / School / University</label>
+            <input type="text" name="institution" value="{{ user.institution or '' }}" placeholder="e.g. Stanford University or Lincoln High School" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-teal-500 outline-none">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">Profile Photo (JPG or PNG)</label>
+            <input type="file" name="avatar" accept=".jpg,.jpeg,.png" class="w-full text-xs text-slate-500 dark:text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-teal-50 dark:file:bg-teal-950 file:text-teal-700 dark:file:text-teal-300 hover:file:bg-teal-100 cursor-pointer">
+          </div>
+
+          <div class="flex justify-end pt-2">
+            <button type="submit" class="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs rounded-xl shadow-sm transition flex items-center space-x-1.5">
+              <i data-lucide="save" class="w-4 h-4"></i>
+              <span>Save Profile Changes</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Change Password Form -->
+      <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+        <h3 class="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center space-x-2">
+          <i data-lucide="key" class="w-4 h-4 text-teal-600 dark:text-teal-400"></i>
+          <span>Change Password</span>
+        </h3>
+
+        <form action="/profile/change-password" method="POST" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">Current Password</label>
+            <input type="password" name="current_password" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-teal-500 outline-none">
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">New Password</label>
+              <input type="password" name="new_password" required minlength="6" placeholder="At least 6 characters" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-teal-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">Confirm New Password</label>
+              <input type="password" name="confirm_password" required minlength="6" placeholder="Repeat new password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-teal-500 outline-none">
+            </div>
+          </div>
+
+          <div class="flex justify-end pt-2">
+            <button type="submit" class="px-5 py-2.5 bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white font-semibold text-xs rounded-xl shadow-sm transition flex items-center space-x-1.5">
+              <i data-lucide="lock" class="w-4 h-4"></i>
+              <span>Update Password</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+{% endblock %}

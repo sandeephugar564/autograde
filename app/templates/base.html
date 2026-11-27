@@ -4,49 +4,120 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Project AutoGrade{% endblock %}</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Instant Dark / Light Theme Engine -->
   <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            teal: {
-              50: '#f0fdfa',
-              100: '#ccfbf1',
-              200: '#99f6e4',
-              500: '#14b8a6',
-              600: '#0d9488',
-              700: '#0f766e',
-              800: '#115e59',
-              900: '#134e4a',
+    function isDarkActive() {
+      return document.documentElement.classList.contains('dark');
+    }
+
+    function applyTheme(dark) {
+      if (dark) {
+        document.documentElement.classList.add('dark');
+        document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.style.colorScheme = 'dark';
+      } else {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.setAttribute('data-theme', 'light');
+        document.documentElement.style.colorScheme = 'light';
+      }
+      updateThemeButtons(dark);
+      window.dispatchEvent(new CustomEvent('themechange', { detail: { dark: !!dark } }));
+    }
+
+    function toggleTheme() {
+      const willBeDark = !isDarkActive();
+      localStorage.setItem('autograde_theme', willBeDark ? 'dark' : 'light');
+      applyTheme(willBeDark);
+      if (window.showToast) {
+        window.showToast(willBeDark ? 'Switched to Dark Mode 🌙' : 'Switched to Light Mode ☀️', 'info', 2000);
+      }
+    }
+
+    function updateThemeButtons(dark) {
+      if (typeof dark === 'undefined') {
+        dark = isDarkActive();
+      }
+      document.querySelectorAll('.theme-toggle-btn').forEach(function(btn) {
+        btn.innerHTML = dark
+          ? '<i data-lucide="sun" class="w-5 h-5 text-amber-400"></i>'
+          : '<i data-lucide="moon" class="w-5 h-5 text-slate-500"></i>';
+      });
+      document.querySelectorAll('.theme-toggle-label').forEach(function(el) {
+        el.textContent = dark ? 'Switch to Light Mode ☀️' : 'Switch to Dark Mode 🌙';
+      });
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    }
+
+    window.isDarkActive = isDarkActive;
+    window.applyTheme = applyTheme;
+    window.toggleTheme = toggleTheme;
+    window.updateThemeButtons = updateThemeButtons;
+
+    // Apply saved theme or system preference immediately
+    (function() {
+      const saved = localStorage.getItem('autograde_theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const initialDark = (saved === 'dark' || (!saved && prefersDark));
+      if (initialDark) {
+        document.documentElement.classList.add('dark');
+        document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.style.colorScheme = 'dark';
+      } else {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.setAttribute('data-theme', 'light');
+        document.documentElement.style.colorScheme = 'light';
+      }
+    })();
+  </script>
+  <!-- Tailwind CSS Configuration MUST BE DEFINED BEFORE Tailwind CDN script -->
+  <script>
+    tailwind = {
+      config: {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              teal: {
+                50: '#f0fdfa',
+                100: '#ccfbf1',
+                200: '#99f6e4',
+                500: '#14b8a6',
+                600: '#0d9488',
+                700: '#0f766e',
+                800: '#115e59',
+                900: '#134e4a',
+              }
             }
           }
         }
       }
-    }
+    };
   </script>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <!-- Custom CSS -->
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
-<body class="min-h-screen flex flex-col bg-slate-50 text-slate-800">
+<body class="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 transition-colors">
 
   <!-- Header / Navigation -->
-  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+  <header class="bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 sticky top-0 z-30 shadow-sm transition-colors">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex justify-between items-center h-16">
         
         <!-- Brand / Logo -->
         <div class="flex items-center space-x-3">
-          <a href="{% if current_user and current_user.role == 'student' %}/student/dashboard{% else %}/dashboard{% endif %}" class="flex items-center space-x-2 text-teal-700 hover:text-teal-800 transition">
+          <a href="{% if current_user and current_user.role == 'student' %}/student/dashboard{% else %}/dashboard{% endif %}" class="flex items-center space-x-2 text-teal-700 dark:text-teal-400 hover:text-teal-800 transition">
             <div class="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-white shadow-md shadow-teal-500/20">
               <i data-lucide="check-check" class="w-6 h-6"></i>
             </div>
             <div>
-              <span class="text-xl font-bold tracking-tight text-slate-900">Auto<span class="text-teal-600">Grade</span></span>
-              <span class="ml-2 px-2 py-0.5 text-xs font-semibold bg-teal-100 text-teal-800 rounded-full">
+              <span class="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Auto<span class="text-teal-600 dark:text-teal-400">Grade</span></span>
+              <span class="ml-2 px-2 py-0.5 text-xs font-semibold bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-300 rounded-full">
                 {% if current_user and current_user.role == 'student' %}Student Portal{% else %}Teacher Portal{% endif %}
               </span>
             </div>
@@ -55,60 +126,128 @@
 
         {% if current_user %}
         <!-- Desktop Nav Links -->
-        <nav class="hidden md:flex items-center space-x-4">
+        <nav class="hidden md:flex items-center space-x-3">
           {% if current_user.role == 'teacher' %}
-          <a href="/dashboard" class="px-3 py-2 text-sm font-medium text-slate-700 hover:text-teal-600 rounded-lg hover:bg-slate-100 transition">
+          <a href="/dashboard" class="px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-teal-600 dark:hover:text-teal-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition">
             Assignments
           </a>
-          <a href="/assignments/new" class="px-3 py-2 text-sm font-medium text-slate-700 hover:text-teal-600 rounded-lg hover:bg-slate-100 transition">
+          <a href="/assignments/new" class="px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-teal-600 dark:hover:text-teal-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition">
             + New Assignment
           </a>
-          <a href="/sample/seed" class="px-3 py-2 text-xs font-semibold bg-teal-50 text-teal-700 hover:bg-teal-100 rounded-lg border border-teal-200 flex items-center space-x-1.5 transition">
+          <a href="/sample/seed" class="px-3 py-2 text-xs font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/80 rounded-lg border border-teal-200 dark:border-teal-800 flex items-center space-x-1.5 transition">
             <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
             <span>Load Demo Data</span>
           </a>
           {% else %}
-          <a href="/student/dashboard" class="px-3 py-2 text-sm font-medium text-slate-700 hover:text-teal-600 rounded-lg hover:bg-slate-100 transition">
+          <a href="/student/dashboard" class="px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-teal-600 dark:hover:text-teal-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition">
             My Assignments
           </a>
           {% endif %}
+
+          <!-- Onboarding Tour Launcher -->
+          <button type="button" onclick="startOnboardingTour('{{ current_user.role }}', true)" title="Quick Help Tour" class="px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg flex items-center space-x-1 transition">
+            <i data-lucide="help-circle" class="w-4 h-4"></i>
+            <span>Tour</span>
+          </button>
         </nav>
 
-        <!-- User profile & Logout -->
-        <div class="flex items-center space-x-3">
-          <div class="hidden sm:flex flex-col text-right">
-            <div class="flex items-center space-x-1.5 justify-end">
-              <span class="text-sm font-semibold text-slate-800">{{ current_user.name }}</span>
-              <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded {% if current_user.role == 'student' %}bg-sky-100 text-sky-800{% else %}bg-teal-100 text-teal-800{% endif %}">
-                {{ current_user.role }}
-              </span>
+        <!-- Right Controls: Theme Toggle + User profile & Logout -->
+        <div class="flex items-center space-x-2 sm:space-x-3">
+          
+          <!-- Dark Mode Toggle Button -->
+          <button type="button" onclick="toggleTheme()" title="Toggle Dark / Light Mode" class="theme-toggle-btn p-2 text-slate-500 dark:text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition flex items-center justify-center">
+            <i data-lucide="moon" class="w-5 h-5"></i>
+          </button>
+
+          <!-- Profile Link -->
+          <a href="/profile" class="hidden sm:flex items-center space-x-2 p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition">
+            <div class="w-8 h-8 rounded-full bg-teal-100 dark:bg-teal-900/80 text-teal-700 dark:text-teal-300 flex items-center justify-center font-bold text-xs uppercase overflow-hidden border border-teal-200 dark:border-teal-700">
+              {% if current_user.avatar_url %}
+              <img src="{{ current_user.avatar_url }}" alt="Avatar" class="w-full h-full object-cover">
+              {% else %}
+              {{ current_user.name[:1] }}
+              {% endif %}
             </div>
-            <span class="text-xs text-slate-500">{{ current_user.email }}</span>
-          </div>
-          <a href="/auth/logout" title="Log out" class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+            <div class="flex flex-col text-left">
+              <span class="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-tight">{{ current_user.name }}</span>
+              <span class="text-[10px] text-slate-500 dark:text-slate-400">{{ current_user.role|capitalize }}</span>
+            </div>
+          </a>
+
+          <!-- Logout Button -->
+          <a href="/auth/logout" title="Log out" class="p-2 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-xl transition">
             <i data-lucide="log-out" class="w-5 h-5"></i>
           </a>
+
+          <!-- Mobile Hamburger Toggle -->
+          <button type="button" onclick="toggleMobileMenu()" class="md:hidden p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition">
+            <i data-lucide="menu" class="w-6 h-6"></i>
+          </button>
         </div>
+
         {% else %}
-        <div class="flex items-center space-x-3">
-          <a href="/auth/login" class="px-4 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50 rounded-lg transition">Log in</a>
+        <!-- Guest Controls -->
+        <div class="flex items-center space-x-2">
+          <!-- Dark Mode Toggle Button for Guests -->
+          <button type="button" onclick="toggleTheme()" title="Toggle Dark / Light Mode" class="theme-toggle-btn p-2 text-slate-500 dark:text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition mr-1 flex items-center justify-center">
+            <i data-lucide="moon" class="w-5 h-5"></i>
+          </button>
+          <a href="/auth/login" class="px-4 py-2 text-sm font-medium text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-slate-700 rounded-lg transition">Log in</a>
           <a href="/auth/register" class="px-4 py-2 text-sm font-medium text-white bg-teal-600 hover:bg-teal-700 rounded-lg shadow-sm transition">Sign up</a>
         </div>
         {% endif %}
 
       </div>
     </div>
+
+    <!-- Mobile Drawer / Menu -->
+    {% if current_user %}
+    <div id="mobile-nav-menu" class="hidden md:hidden border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 pt-3 pb-4 space-y-2">
+      <div class="flex items-center space-x-3 pb-3 border-b border-slate-100 dark:border-slate-700">
+        <div class="w-10 h-10 rounded-full bg-teal-100 dark:bg-teal-900/80 text-teal-700 dark:text-teal-300 flex items-center justify-center font-bold text-sm uppercase overflow-hidden border border-teal-200 dark:border-teal-700">
+          {% if current_user.avatar_url %}
+          <img src="{{ current_user.avatar_url }}" alt="Avatar" class="w-full h-full object-cover">
+          {% else %}
+          {{ current_user.name[:1] }}
+          {% endif %}
+        </div>
+        <div>
+          <div class="text-sm font-bold text-slate-800 dark:text-slate-100">{{ current_user.name }}</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400">{{ current_user.email }} &bull; {{ current_user.role|capitalize }}</div>
+        </div>
+      </div>
+      {% if current_user.role == 'teacher' %}
+      <a href="/dashboard" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700">Assignments</a>
+      <a href="/assignments/new" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700">+ New Assignment</a>
+      <a href="/sample/seed" class="block px-3 py-2 rounded-lg text-sm font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-slate-700">Load Demo Data</a>
+      {% else %}
+      <a href="/student/dashboard" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700">My Assignments</a>
+      {% endif %}
+      <a href="/profile" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700">My Profile & Settings</a>
+      <button type="button" onclick="toggleTheme()" class="w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center space-x-2">
+        <span class="theme-toggle-label">Toggle Theme (Dark / Light)</span>
+      </button>
+      <button type="button" onclick="startOnboardingTour('{{ current_user.role }}', true)" class="w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center space-x-2">
+        <i data-lucide="help-circle" class="w-4 h-4"></i>
+        <span>Help & Tour</span>
+      </button>
+      <a href="/auth/logout" class="block px-3 py-2 rounded-lg text-sm font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40">Log out</a>
+    </div>
+    {% endif %}
   </header>
 
   <!-- Flash Notification Messages -->
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 w-full">
     {% if alert_msg %}
-    <div class="p-4 rounded-xl border flex items-start space-x-3 {% if alert_type == 'error' %}bg-rose-50 border-rose-200 text-rose-800{% elif alert_type == 'warning' %}bg-amber-50 border-amber-200 text-amber-800{% else %}bg-teal-50 border-teal-200 text-teal-800{% endif %} animate-fade-in shadow-sm">
+    <div class="p-4 rounded-xl border flex items-start space-x-3 {% if alert_type == 'error' %}bg-rose-50 dark:bg-rose-950/80 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200{% elif alert_type == 'warning' %}bg-amber-50 dark:bg-amber-950/80 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200{% else %}bg-teal-50 dark:bg-teal-950/80 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-200{% endif %} animate-fade-in shadow-sm">
       <i data-lucide="{% if alert_type == 'error' %}alert-circle{% elif alert_type == 'warning' %}alert-triangle{% else %}check-circle-2{% endif %}" class="w-5 h-5 flex-shrink-0 mt-0.5"></i>
       <div class="flex-1 text-sm font-medium">{{ alert_msg }}</div>
     </div>
     {% endif %}
   </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container"></div>
 
   <!-- Main Content Area -->
   <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
@@ -116,19 +255,26 @@
   </main>
 
   <!-- Footer -->
-  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+  <footer class="bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 py-4 text-center text-xs text-slate-500 dark:text-slate-400 transition-colors">
     <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row justify-between items-center gap-2">
       <p>Project AutoGrade &mdash; AI Grading Platform</p>
       <div class="flex items-center space-x-4">
-        <span>Model: <span class="font-mono text-teal-700 font-semibold">{{ ai_model_name }}</span></span>
+        <span>Model: <span class="font-mono text-teal-700 dark:text-teal-400 font-semibold">{{ ai_model_name }}</span></span>
       </div>
     </div>
   </footer>
 
-  <!-- Init Lucide Icons -->
+  <!-- Scripts -->
   <script src="/static/js/main.js"></script>
   <script>
     lucide.createIcons();
+    updateThemeButtons();
+    {% if current_user %}
+    // Automatically trigger onboarding tour once on first login
+    setTimeout(() => {
+      startOnboardingTour('{{ current_user.role }}', false);
+    }, 600);
+    {% endif %}
   </script>
   {% block scripts %}{% endblock %}
 </body>

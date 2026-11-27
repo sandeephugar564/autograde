@@ -112,7 +112,7 @@ async def ocr_multiple_images_and_split(images_list: list[tuple[bytes, str]], qu
     q_desc = "\n".join([f"Question {q['question_number']}: {q['question_text']}" for q in questions])
     
     prompt = f"""You are an expert OCR vision system assisting a teacher in grading student submissions.
-Read the student's submission from the provided image(s) carefully, transcribing all text and handwriting across all pages.
+Read the student's submission from the provided image(s) or document file(s) carefully, transcribing all text and handwriting across all pages.
 Then, map the student's written answers to the respective questions below:
 
 QUESTIONS:
@@ -157,7 +157,7 @@ Output format example:
         result = {}
         for q in questions:
             q_num = q["question_number"]
-            val = parsed.get(str(q_num), parsed.get(q_num, ""))
+            val = parsed.get(str(q_num), parsed.get(q_num, parsed.get(f"Question {q_num}", parsed.get(f"Q{q_num}", ""))))
             result[q_num] = str(val).strip()
         return result
     except Exception:
@@ -296,7 +296,7 @@ async def grade_submission_background(submission_id: int):
         if not file_paths and sub.get("file_path"):
             file_paths = [sub["file_path"]]
 
-        # 2. Check for images requiring handwriting OCR
+        # 2. Check for images or scanned PDFs requiring handwriting OCR
         image_tuples = []
         for fp in file_paths:
             path_obj = Path(fp)
@@ -305,6 +305,12 @@ async def grade_submission_background(submission_id: int):
                 mtype = "image/png" if ext == ".png" else "image/jpeg"
                 with open(path_obj, "rb") as f:
                     image_tuples.append((f.read(), mtype))
+            elif ext == ".pdf" and path_obj.exists():
+                from app.extractor import extract_typed_text
+                text, is_scan = extract_typed_text(str(path_obj))
+                if is_scan or len(text.strip()) < 40:
+                    with open(path_obj, "rb") as f:
+                        image_tuples.append((f.read(), "application/pdf"))
 
         # Run vision OCR across images if present and API key is set
         if image_tuples and GEMINI_API_KEY:

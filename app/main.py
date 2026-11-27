@@ -3,12 +3,12 @@ import io
 import csv
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException, Depends, BackgroundTasks
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, FileResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -34,8 +34,12 @@ init_db()
 # App Setup
 app = FastAPI(title="Project AutoGrade", version="1.0.0")
 
-# Mount Static Files
+# Mount Static Files & Avatars
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")), name="static")
+
+AVATARS_DIR = BASE_DIR / "uploads" / "avatars"
+AVATARS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads/avatars", StaticFiles(directory=str(AVATARS_DIR)), name="avatars")
 
 # Templates Setup
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
@@ -169,6 +173,203 @@ async def logout():
     response = RedirectResponse(url="/auth/login?msg=Signed+out+successfully&type=info", status_code=303)
     response.delete_cookie(key="session")
     return response
+
+# ==========================================
+# FORGOT & RESET PASSWORD
+# ==========================================
+
+@app.get("/auth/forgot-password", response_class=HTMLResponse)
+async def forgot_password_page(request: Request):
+    return render_template(request, "forgot_password.html")
+
+@app.post("/auth/forgot-password")
+async def forgot_password_submit(
+    request: Request,
+    email: str = Form(...)
+):
+    email_clean = email.strip().lower()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, name, email FROM users WHERE email = ?", (email_clean,))
+        user = cursor.fetchone()
+        
+        if not user:
+            return render_template(
+                request, "forgot_password.html",
+                alert_msg="No account found with that email address.",
+                alert_type="error"
+            )
+            
+        token = uuid.uuid4().hex
+        expires = (datetime.now() + timedelta(hours=1)).isoformat()
+        cursor.execute(
+            "UPDATE users SET reset_token = ?, reset_token_expires = ? WHERE id = ?",
+            (token, expires, user["id"])
+        )
+        reset_link = f"/auth/reset-password/{token}"
+        return render_template(
+            request, "forgot_password.html",
+            reset_link=reset_link,
+            alert_msg="Password reset link generated! You can use the link below.",
+            alert_type="success"
+        )
+
+@app.get("/auth/reset-password/{token}", response_class=HTMLResponse)
+async def reset_password_page(request: Request, token: str):
+    token_clean = token.strip()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, email, reset_token, reset_token_expires FROM users WHERE reset_token = ?", (token_clean,))
+        user = cursor.fetchone()
+        
+    if not user:
+        return RedirectResponse(url="/auth/forgot-password?msg=Invalid+or+expired+reset+link.&type=error", status_code=303)
+        
+    try:
+        exp_dt = datetime.fromisoformat(user["reset_token_expires"])
+        if datetime.now() > exp_dt:
+            return RedirectResponse(url="/auth/forgot-password?msg=Reset+link+has+expired.+Please+request+a+new+one.&type=error", status_code=303)
+    except Exception:
+        return RedirectResponse(url="/auth/forgot-password?msg=Invalid+reset+token.&type=error", status_code=303)
+        
+    return render_template(request, "reset_password.html", token=token_clean, target_email=user["email"])
+
+@app.post("/auth/reset-password/{token}")
+async def reset_password_submit(
+    request: Request,
+    token: str,
+    new_password: str = Form(...),
+    confirm_password: str = Form(...)
+):
+    token_clean = token.strip()
+    if new_password != confirm_password:
+        return render_template(request, "reset_password.html", token=token_clean, alert_msg="Passwords do not match.", alert_type="error")
+        
+    if len(new_password) < 6:
+        return render_template(request, "reset_password.html", token=token_clean, alert_msg="Password must be at least 6 characters.", alert_type="error")
+        
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, reset_token_expires FROM users WHERE reset_token = ?", (token_clean,))
+        user = cursor.fetchone()
+        
+        if not user:
+            return RedirectResponse(url="/auth/forgot-password?msg=Invalid+reset+token.&type=error", status_code=303)
+            
+        try:
+            exp_dt = datetime.fromisoformat(user["reset_token_expires"])
+            if datetime.now() > exp_dt:
+                return RedirectResponse(url="/auth/forgot-password?msg=Reset+link+expired.&type=error", status_code=303)
+        except Exception:
+            return RedirectResponse(url="/auth/forgot-password?msg=Invalid+reset+token.&type=error", status_code=303)
+            
+        pw_hash = hash_password(new_password)
+        cursor.execute("UPDATE users SET password_hash = ?, reset_token = '', reset_token_expires = '' WHERE id = ?", (pw_hash, user["id"]))
+        
+    return RedirectResponse(url="/auth/login?msg=Password+reset+successful!+Please+sign+in+with+your+new+password.&type=success", status_code=303)
+
+# ==========================================
+# USER PROFILE & SETTINGS
+# ==========================================
+
+@app.get("/profile", response_class=HTMLResponse)
+async def user_profile_page(request: Request):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login?msg=Please+sign+in+to+view+profile&type=info", status_code=303)
+    return render_template(request, "profile.html", user=user)
+
+@app.post("/profile")
+async def user_profile_update(
+    request: Request,
+    name: str = Form(...),
+    institution: str = Form(""),
+    avatar: Optional[UploadFile] = File(None)
+):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login", status_code=303)
+        
+    avatar_url = user.get("avatar_url", "")
+    if avatar and avatar.filename:
+        filename_lower = avatar.filename.lower()
+        if any(filename_lower.endswith(ext) for ext in [".jpg", ".jpeg", ".png"]):
+            ext = Path(avatar.filename).suffix.lower()
+            save_name = f"avatar_{user['id']}_{uuid.uuid4().hex[:8]}{ext}"
+            file_dest = AVATARS_DIR / save_name
+            with open(file_dest, "wb") as f:
+                f.write(await avatar.read())
+            avatar_url = f"/uploads/avatars/{save_name}"
+            
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE users SET name = ?, institution = ?, avatar_url = ? WHERE id = ?",
+            (name.strip(), institution.strip(), avatar_url, user["id"])
+        )
+        
+    return RedirectResponse(url="/profile?msg=Profile+updated+successfully!&type=success", status_code=303)
+
+@app.post("/profile/change-password")
+async def user_change_password(
+    request: Request,
+    current_password: str = Form(...),
+    new_password: str = Form(...),
+    confirm_password: str = Form(...)
+):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login", status_code=303)
+        
+    if new_password != confirm_password:
+        return RedirectResponse(url="/profile?msg=New+passwords+do+not+match&type=error", status_code=303)
+        
+    if len(new_password) < 6:
+        return RedirectResponse(url="/profile?msg=New+password+must+be+at+least+6+characters&type=error", status_code=303)
+        
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],))
+        row = cursor.fetchone()
+        if not row or not verify_password(current_password, row["password_hash"]):
+            return RedirectResponse(url="/profile?msg=Current+password+is+incorrect&type=error", status_code=303)
+            
+        new_pw_hash = hash_password(new_password)
+        cursor.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_pw_hash, user["id"]))
+        
+    return RedirectResponse(url="/profile?msg=Password+changed+successfully!&type=success", status_code=303)
+
+# ==========================================
+# SUBMISSION STATUS API (Waiting Screen Poll)
+# ==========================================
+
+@app.get("/api/submissions/{submission_id}/status")
+async def get_submission_status(request: Request, submission_id: int):
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+        
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT s.id, s.status, s.is_published, s.total_score, s.ai_score, s.final_score, s.updated_at, a.is_published as assignment_published
+            FROM submissions s
+            JOIN assignments a ON s.assignment_id = a.id
+            WHERE s.id = ?
+        """, (submission_id,))
+        sub = cursor.fetchone()
+        
+    if not sub:
+        raise HTTPException(status_code=404, detail="Submission not found")
+        
+    is_pub = bool(sub["is_published"] or sub["assignment_published"])
+    return JSONResponse({
+        "submission_id": sub["id"],
+        "status": sub["status"],
+        "is_published": is_pub,
+        "total_score": sub["total_score"],
+        "updated_at": sub["updated_at"]
+    })
 
 # ==========================================
 # STUDENT JOIN & PORTAL
@@ -578,6 +779,32 @@ async def toggle_publish_assignment(request: Request, assignment_id: int):
 
     status_msg = "Results+published+to+students!" if new_state == 1 else "Results+unpublished.+Students+cannot+see+grades."
     return RedirectResponse(url=f"/assignments/{assignment_id}?msg={status_msg}&type=success", status_code=303)
+
+@app.post("/assignments/{assignment_id}/due-date")
+async def update_assignment_due_date(
+    request: Request,
+    assignment_id: int,
+    due_date: Optional[str] = Form(None)
+):
+    """
+    Teacher updates or clears the due date for an assignment.
+    """
+    teacher = get_current_teacher(request)
+    if not teacher:
+        return RedirectResponse(url="/auth/login", status_code=303)
+
+    clean_due = due_date.strip() if due_date and due_date.strip() else None
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM assignments WHERE id = ? AND teacher_id = ?", (assignment_id, teacher["id"]))
+        if not cursor.fetchone():
+            return RedirectResponse(url="/dashboard?msg=Assignment+not+found&type=error", status_code=303)
+
+        cursor.execute("UPDATE assignments SET due_date = ? WHERE id = ?", (clean_due, assignment_id))
+
+    msg = f"Due+date+updated+successfully!" if clean_due else "Due+date+cleared+(no+deadline)!"
+    return RedirectResponse(url=f"/assignments/{assignment_id}?msg={msg}&type=success", status_code=303)
 
 @app.post("/assignments/{assignment_id}/delete")
 async def delete_assignment(request: Request, assignment_id: int):

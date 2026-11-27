@@ -45,18 +45,30 @@
     </div>
   </div>
 
-  <!-- CASE 1: RESULTS PUBLISHED -->
-  {% if submission and assignment.is_published %}
+  <!-- CASE 1: RESULTS AVAILABLE (Published by teacher or AI grading completed) -->
+  {% if submission and (assignment.is_published or submission.is_published or submission.status in ['Graded', 'Approved', 'Needs Review']) %}
   <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
-    <div class="flex justify-between items-center border-b border-slate-100 pb-4">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-100 pb-4 gap-4">
       <div>
+        {% if assignment.is_published or submission.is_published %}
         <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
-          Results Published
+          Results Published by Teacher
         </span>
+        {% else %}
+        <span class="text-xs font-semibold uppercase tracking-wider text-teal-700 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-full">
+          AI Evaluation Completed
+        </span>
+        {% endif %}
         <h2 class="text-xl font-bold text-slate-900 mt-2">Your Graded Result</h2>
-        <p class="text-xs text-slate-500">Evaluated by AI and reviewed by your teacher.</p>
+        <p class="text-xs text-slate-500 mt-0.5">
+          {% if assignment.is_published or submission.is_published %}
+          Evaluated by AI and verified by your teacher.
+          {% else %}
+          Evaluated by AI. (Your teacher can review and adjust marks before final publishing).
+          {% endif %}
+        </p>
       </div>
-      <div class="bg-teal-50 border border-teal-200 rounded-xl p-4 text-center">
+      <div class="bg-teal-50 border border-teal-200 rounded-xl p-4 text-center min-w-[140px]">
         <div class="text-[10px] uppercase font-bold text-teal-800 tracking-wider">Total Marks</div>
         <div class="text-2xl font-black text-teal-900">
           {{ submission.total_score }} <span class="text-sm font-normal text-teal-600">/ {{ assignment.total_marks }}</span>
@@ -65,6 +77,14 @@
           {% if assignment.total_marks > 0 %}{{ ((submission.total_score / assignment.total_marks) * 100)|round(1) }}%{% endif %}
         </div>
       </div>
+    </div>
+
+    <!-- Uploaded File Badge -->
+    <div class="inline-flex items-center space-x-2 text-xs text-slate-500 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200">
+      <i data-lucide="file-check" class="w-4 h-4 text-teal-600"></i>
+      <span>Submitted File: <strong>{{ submission.original_filename }}</strong></span>
+      <span>&bull;</span>
+      <a href="/files/{{ submission.id }}" target="_blank" class="text-teal-600 hover:text-teal-800 font-semibold">View Uploaded Paper</a>
     </div>
 
     <!-- Question-by-Question Result Breakdown -->
@@ -106,33 +126,30 @@
       <p class="text-slate-600">{{ submission.teacher_notes }}</p>
     </div>
     {% endif %}
+
+    {% if not is_past_due %}
+    <div class="pt-4 border-t border-slate-100 flex justify-between items-center">
+      <span class="text-xs text-slate-500">Made a mistake? You can resubmit your answer paper before the deadline.</span>
+      <button onclick="document.getElementById('resubmit-section').classList.toggle('hidden')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition">
+        Resubmit Answer Paper
+      </button>
+    </div>
+    {% endif %}
   </div>
 
-  <!-- CASE 2: SUBMITTED BUT RESULTS UNDER REVIEW -->
+  <!-- CASE 2: SUBMITTED AND CURRENTLY GRADING -->
   {% elif submission %}
   <div class="bg-white border border-slate-200 rounded-2xl p-8 shadow-sm text-center space-y-4">
     <div class="w-16 h-16 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
-      {% if submission.status == 'Grading' %}
       <div class="loader-spinner !w-8 !h-8 !border-amber-600 !border-t-transparent"></div>
-      {% else %}
-      <i data-lucide="clock" class="w-8 h-8"></i>
-      {% endif %}
     </div>
 
     <div>
       <h2 class="text-xl font-bold text-slate-900">
-        {% if submission.status == 'Grading' %}
-          Your Submission is Being Graded...
-        {% else %}
-          Answer Paper Submitted & Under Review
-        {% endif %}
+        Your Submission is Being Graded...
       </h2>
       <p class="text-sm text-slate-500 max-w-md mx-auto mt-1">
-        {% if submission.status == 'Grading' %}
-          Gemini AI is currently reading your paper and evaluating your answers in the background. Please refresh in a few moments.
-        {% else %}
-          Your answer paper was received on <strong class="text-slate-700">{{ submission.created_at }}</strong>. Your submission is waiting for teacher review and will be published soon.
-        {% endif %}
+        Gemini AI is currently reading your paper and evaluating your answers in the background. Play a quick game below while you wait!
       </p>
     </div>
 
@@ -143,14 +160,8 @@
       <a href="/files/{{ submission.id }}" target="_blank" class="text-teal-600 hover:text-teal-800 font-semibold">View Uploaded File</a>
     </div>
 
-    {% if not is_past_due %}
-    <div class="pt-4 border-t border-slate-100">
-      <p class="text-xs text-slate-500 mb-3">Made a mistake? You can upload a new submission before the due date. The latest upload will replace your previous one.</p>
-      <button onclick="document.getElementById('resubmit-section').classList.toggle('hidden')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition">
-        Resubmit Answer Paper
-      </button>
-    </div>
-    {% endif %}
+    <!-- Mini-Games Waiting Hub -->
+    <div id="waiting-games-container" class="mt-6 text-left"></div>
   </div>
 
   <!-- CASE 3: UPLOAD FORM (First-time or Resubmission) -->
@@ -309,4 +320,14 @@
     });
   }
 </script>
+{% if submission and submission.status == 'Grading' %}
+<script src="/static/js/games.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initWaitingGamesHub === 'function') {
+      initWaitingGamesHub('waiting-games-container', {{ submission.id }});
+    }
+  });
+</script>
+{% endif %}
 {% endblock %}

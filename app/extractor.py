@@ -122,6 +122,13 @@ async def process_submission_files(files: list, questions: list) -> dict:
             quality_warnings.extend(warns)
             mime = "image/png" if ext == ".png" else "image/jpeg"
             image_items.append((file_bytes, mime))
+        elif ext == ".pdf":
+            text, is_scan = extract_typed_text(str(saved_file))
+            if is_scan or len(text.strip()) < 40:
+                # Scanned handwritten PDF: send directly to Gemini Vision OCR
+                image_items.append((file_bytes, "application/pdf"))
+            else:
+                typed_texts.append(text)
         else:
             text, is_scan = extract_typed_text(str(saved_file))
             if text:

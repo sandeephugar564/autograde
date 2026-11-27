@@ -53,6 +53,18 @@ def init_db():
                 INSERT OR IGNORE INTO users (id, name, email, password_hash, role, created_at)
                 SELECT id, name, email, password_hash, 'teacher', created_at FROM teachers
             """)
+
+        # Add profile and password reset columns to users if missing
+        cursor.execute("PRAGMA table_info(users)")
+        user_cols = {col["name"] for col in cursor.fetchall()}
+        if "institution" not in user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN institution TEXT DEFAULT ''")
+        if "avatar_url" not in user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''")
+        if "reset_token" not in user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN reset_token TEXT DEFAULT ''")
+        if "reset_token_expires" not in user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN reset_token_expires TEXT DEFAULT ''")
         
         # 2. Assignments table
         cursor.execute("""

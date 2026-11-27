@@ -23,3 +23,13 @@ env/
 
 # Portable git tool
 mingit/
+
+# Uploaded student submissions and user avatars
+uploads/*
+!uploads/.gitkeep
+!uploads/sample_alice_johnson.png
+!uploads/sample_bob_smith.png
+!uploads/avatars/
+uploads/avatars/*
+!uploads/avatars/.gitkeep
+
